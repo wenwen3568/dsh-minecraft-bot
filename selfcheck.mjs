@@ -4602,6 +4602,8 @@ console.log('\n--- 依赖面 + 打包完整性（mineflayer 是**依赖**不是"
     const rd = (p) => { try { return readFileSync(join(scriptsDir, p), 'utf8') } catch { return null } }
     const pub = rd('publish-npm.mjs')
     const tpl = rd('release.workflow.yml')
+    const activeRelease = (() => { try { return readFileSync(join(root, '.github', 'workflows', 'release.yml'), 'utf8') } catch { return null } })()
+    const ciWorkflow = (() => { try { return readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8') } catch { return null } })()
     // ⚠️ 断言前先剥掉 YAML 注释：模板注释里**故意**写了 "npm publish" / "--generate-notes"
     //    （说明为什么删掉它们），不剥就会被自己的注释骗到（2026-09-17 真踩：两条假红）。
     const tplCode = (tpl ?? '').split('\n').filter((l) => !/^\s*#/.test(l)).join('\n')
@@ -4613,6 +4615,15 @@ console.log('\n--- 依赖面 + 打包完整性（mineflayer 是**依赖**不是"
       ['脚本会在"版本已发过 / 树不干净 / token 不可用"时**停下**', /已经发布过了/.test(pub ?? '') && /工作树不干净/.test(pub ?? '') && /npm whoami 失败/.test(pub ?? '')],
       ['工作流修复以**普通文件**分发（scripts/release.workflow.yml）', !!tpl && /gh release create/.test(tpl)],
       ['模板工作流用 CHANGELOG 当正文（不 --generate-notes）', /notes-file notes\.md/.test(tplCode) && !/generate-notes/.test(tplCode)],
+      ['🔴 lock 同步检查排在 npm ci **之前**（否则 ci 先红、指引永远看不到）', (() => {
+        const ciCode = (ciWorkflow ?? '').split('\n').filter((l) => !/^\s*#/.test(l)).join('\n')
+        const m = ciCode.indexOf('node tools/check-lock-sync.mjs')
+        const c = ciCode.indexOf('npm ci', Math.max(0, m))
+        return m >= 0 && c > m
+      })()],
+      ['🔴 仓库实际的 release.yml 与模板逐字一致（防改模板忘同步）', tpl != null && activeRelease === tpl],
+      ['🔴 release.yml 的 tag 校验只拦 tag 推送，手动触发按 package.json 版本', /GITHUB_REF_TYPE/.test(tplCode) && /tag 推送严格校验；手动触发按 package\.json/.test(tplCode)],
+      ['🔴 release.yml 补发时先删已存在的 Release（gh release create 会撞）', /gh release delete/.test(tplCode) && /gh release create/.test(tplCode)],
       ['模板里取正文的脚本用 .cjs（"type": "module" 下 .js 会被当 ESM 而炸）', !!tpl && /\.notes\.cjs/.test(tpl)],
       ['publishConfig 钉死官方 registry（防止发到镜像）', pkg.publishConfig?.registry === 'https://registry.npmjs.org/' && pkg.publishConfig?.access === 'public'],
       ['npm 脚本入口在（publish:npm / release:workflow-fix）', pkg.scripts?.['publish:npm'] === 'node scripts/publish-npm.mjs' && pkg.scripts?.['release:workflow-fix'] === 'node scripts/land-workflow-fix.mjs'],
