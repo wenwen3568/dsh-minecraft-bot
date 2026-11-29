@@ -115,7 +115,7 @@
 ## 6. `src/version-prompt.mjs` —— 版本硬提示词
 
 - 导出 `versionPromptText/versionPromptHash/versionPromptTitle/versionPromptSource`。哈希 = 正文 sha256 前 8 位（只标正文；正文**不含版本号**，跨版本稳定）。
-- 正文两条：① 本版本 `mc_move/mc_act/mc_build` 不成熟 → 优先 `mc_command`（`/tp` `/setblock` `/fill` `/clone`），被拒再回退；② 本版本生存/冒险能力极弱 → 先明确告知用户再尽力（已有记忆优先按记忆行事）。
+- 正文两条：① **优先用** `mc_move/mc_act/mc_build`（不需要 OP、不受白名单限制），只在它们明确报错时才退回 `mc_command`（`/tp` `/setblock` `/fill` `/clone`）；② 生存/冒险可用但有边界（需先挖/合成、放置要够得着且有依附面），缺失能力向用户列出（已有记忆优先按记忆行事）。
 - **不可编辑、无开关**（硬编码随版本发布）——与 RULES.md（Master 维护）、记忆（玩出来的经验）三分工。
 
 ## 7. `src/user-message.mjs` —— 插件提示行构造
