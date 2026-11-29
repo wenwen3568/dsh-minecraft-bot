@@ -393,6 +393,39 @@ export function scanAhead (bot, pos, dir, { distance = 0.9, yRange = 3 } = {}) {
 }
 
 /**
+ * 找最近的可站立陆地格（深水逃生用）。
+ * 🔴 真机事故（beta.8）：走路时走进深水，旧逻辑只会继续朝目标按 forward + 偶尔跳，
+ *    结果是**一路沉下去溺亡**。这里在半径内做一圈环扫描，找"脚下有实心方块、身体不在液体里"
+ *    且尽量靠近当前位置的格子，让调用者先脱水上岸，再恢复原目标。
+ * @returns {{x:number,y:number,z:number,distance:number}|null} 陆地格中心（x+0.5/z+0.5），找不到为 null
+ */
+export function findEscapeLand (bot, pos, { radius = 6 } = {}) {
+  const base = Math.floor(pos.y)
+  const bx = Math.floor(pos.x), bz = Math.floor(pos.z)
+  let best = null
+  for (let r = 1; r <= radius; r++) {
+    for (let dx = -r; dx <= r; dx++) {
+      for (let dz = -r; dz <= r; dz++) {
+        if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue
+        const x = bx + dx, z = bz + dz
+        const cellY = base
+        const foot = bot?.blockAt?.(new Vec3(x, cellY - 1, z))
+        const leg = bot?.blockAt?.(new Vec3(x, cellY, z))
+        const head = bot?.blockAt?.(new Vec3(x, cellY + 1, z))
+        if (!foot || !canWalkOn(foot)) continue
+        if (isLiquid(leg) || isLiquid(head)) continue
+        if (!canWalkThrough(leg) || !canWalkThrough(head)) continue
+        if (avoidWalkingInto(leg) || avoidWalkingInto(head)) continue
+        const d = Math.hypot(x + 0.5 - pos.x, z + 0.5 - pos.z)
+        if (!best || d < best.distance) best = { x: x + 0.5, y: cellY, z: z + 0.5, distance: d }
+      }
+    }
+    if (best) return best
+  }
+  return null
+}
+
+/**
  * 生成"朝向目标 + 前进"的输入（参考 Baritone MovementState）。
  * 🔴 yaw 只作为**朝向目标**用，实际移动键恒为 forward —— mineflayer 的
  *    physics 在 forward 按住时沿 entity.yaw 前进；左右/后退键会在转角抖动。

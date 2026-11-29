@@ -379,6 +379,31 @@ console.log('\n--- 工具面（share 移除 / present 接入）---')
       console.log(`  ${!a1.stuck && a2.stuck && a2.stuckLevel >= 2 ? '✅' : '❌'} 卡住检测按"真实位移 + 连续时长"分级（原地不动才升级，不是瞬时距离）`)
       console.log(`  ${/snapStartPosition/.test(coreSrc) && /waypoints/.test(coreSrc) && /MovementTracker/.test(coreSrc) && /generateMoveInputs/.test(coreSrc) ? '✅' : '❌'} walkTo 用起点吸附 + A* 路点 + 朝向门控 + tick 级卡住检测`)
       console.log(`  ${/liquidCost = 100/.test(coreSrc) && /allowSprinting/.test(coreSrc) && /arrived = Boolean/.test(coreSrc) ? '✅' : '❌'} gotoPoint 调低液体/冲刺代价护栏 + 报到达前复核真实坐标`)
+      // 🔴 beta.8 深水溺亡修复：findEscapeLand 要能从水里找到最近的可站立陆地
+      {
+        const mkBlock = (name, bb) => ({ name, boundingBox: bb })
+        const water = mkBlock('water', 'empty')
+        const sand = mkBlock('sand', 'block')
+        const air = mkBlock('air', 'empty')
+        // 玩家在 (2.5, 1, 2.5)：脚下 (2,0,2) 是水底沙块？不是——我们用 y=1 当身体高度：
+        //   (2,0,2)=sand（可站）但 (2,1,2)=water（身体在水里）→ 该格不可用；
+        //   邻近 (3,0,2)=sand 且 (3,1,2)=air、(3,2,2)=air → 可站立陆地。
+        const fakeWaterBot = {
+          blockAt (v) {
+            const x = Math.floor(v.x), y = Math.floor(v.y), z = Math.floor(v.z)
+            if (y === 0) return sand
+            if (x === 2 && z === 2 && y === 1) return water
+            if (y === 1) return air
+            return air
+          },
+        }
+        const land = M.findEscapeLand(fakeWaterBot, { x: 2.5, y: 1, z: 2.5 }, { radius: 3 })
+        const landOk = land && !(land.x === 2.5 && land.z === 2.5) && [1.5, 2.5, 3.5].includes(land.x) && [1.5, 2.5, 3.5].includes(land.z)
+        console.log(`  ${landOk ? '✅' : '❌'} 🔴 深水逃生能环扫到最近陆地格（${JSON.stringify(land && { x: land.x, y: land.y, z: land.z })}）——不再一路沉底溺亡`)
+        const none = M.findEscapeLand({ blockAt: () => water }, { x: 0.5, y: 1, z: 0.5 }, { radius: 2 })
+        console.log(`  ${none === null ? '✅' : '❌'} 四周全是水时逃生返回 null（上层尽早报 inDeepWater 换路，不耗死）`)
+        console.log(`  ${/findEscapeLand/.test(coreSrc) && /selfInLiquid && !destInLiquid/.test(coreSrc) && /setControlState\('jump', true\)/.test(coreSrc) ? '✅' : '❌'} 🔴 walkTo 接入深水逃生：自身在水里且目标不在水里时找陆地 + 持续上浮`)
+      }
     }
   }
   // 2026-10-05：新增观察工具 + 诊断工具改名进 mc_debug_*
@@ -3765,6 +3790,8 @@ console.log('\n--- 无 OP 建造（创造模式自动取物）---')
     console.log(`  ${BLOCK_TO_DROP.stone === 'cobblestone' && BLOCK_TO_DROP.iron_ore === 'raw_iron' ? '✅' : '❌'} 方块→掉落物映射（stone→cobblestone / iron_ore→raw_iron，修"掉落没进包"误报）`)
     console.log(`  ${countGain({}, { cobblestone: 8 }, 'stone') === 8 && countGain({}, { raw_iron: 4 }, 'iron_ore') === 4 ? '✅' : '❌'} 采集增量按"实际掉落物"算，不按方块名`)
     console.log(`  ${dropNamesFor('stone').includes('cobblestone') && dropNamesFor('oak_log').includes('oak_log') ? '✅' : '❌'} 掉落物名集合同时含方块名与其产物`)
+    const coreForDrop = rfTop(new URL('./src/core.mjs', import.meta.url), 'utf8')
+    console.log(`  ${/DROP_RADIUS = 6/.test(coreForDrop) && /每走近一个就复查一次/.test(coreForDrop) ? '✅' : '❌'} 🔴 掉落捡取半径扩到 6 格 + 边走边复查背包（修偶发"掉落没进包"误报）`)
   }
   {
     // 多候选面重试：第一个 ref 拒绝时，换第二个面能放成功（矿道里"block is still air"的修复）
@@ -3777,6 +3804,9 @@ console.log('\n--- 无 OP 建造（创造模式自动取物）---')
     bot.bot = fake
     const r = await bot.placeBlock({ x: 1, y: 64, z: 0, name: 'furnace' })
     console.log(`  ${tries >= 2 && /furnace/.test(String(r.placed)) ? '✅' : '❌'} 放置首面失败会换面重试（tries=${tries}, placed=${r.placed}）——矿道场景不再一撞就失败`)
+    const coreForPlace = rfTop(new URL('./src/core.mjs', import.meta.url), 'utf8')
+    console.log(`  ${/facing/.test(coreForPlace) && /b\.facing > 0/.test(coreForPlace) ? '✅' : '❌'} 🔴 放置面优先"朝向玩家"的那些（背对玩家的面易被服务端判无效 → block is still air）`)
+    console.log(`  ${/forceLook: 'ignore'/.test(coreForPlace) && /_placeBlockWithOptions/.test(coreForPlace) ? '✅' : '❌'} 🔴 放置跳过 mineflayer 内部二次 lookAt（避免两次转头之间视角抖动打偏）`)
   }
 
   // ⑥ 🔴 2026-11-29 真机事故：模型给**字符串坐标**时被当成"没给坐标"，

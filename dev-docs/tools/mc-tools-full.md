@@ -574,7 +574,8 @@ format，为chars时用字符模拟高度； 为image时返回分层设色等高
 
 > 实现说明（2026-11-29）：`walk` 在装了 pathfinder 时走真寻路（绕障/上下坡）；没装时也不是"直线硬撞"——
 > 会先吸附到可站立格子，朝前方约 2 格的转折点走（转角不画大弧），并对卡住/深水/仙人掌/关闭的门做分级处理，
-> 小范围（≤48 格）还会用内置轻量 A* 绕障。返回的 `reason`（`stuck` / `offPath` / `dangerAhead` / `inDeepWater` / `timeout`）
+> 小范围（≤48 格）还会用内置轻量 A* 绕障。**掉进深水时会先环扫最近陆地、按住上浮游向岸边自救**（beta.9），
+> 四周没岸才尽早返回。返回的 `reason`（`stuck` / `offPath` / `dangerAhead` / `inDeepWater` / `timeout`）
 > 说明没走到的原因。机制细节见 [`agent-docs/src-modules.md`](../../agent-docs/src-modules.md) 的 movement-helper 一节。
 
 **返回**

@@ -74,6 +74,16 @@ S4/S5 修好后，`src/version-prompt.mjs` 里"`mc_move/mc_act/mc_build` 还不�
 | P3 | `dev-docs/prompt/version.md` 同步 | 该文件是正文镜像，两边必须逐字一致 |
 | P4 | selfcheck 三条断言改为校验**新语义**（`优先用它们`/`明确报错`/`能力有边界`），不再钉旧文字 | 断言应防回归，而不是钉住某一版文案 |
 
+### A9. beta.9 生存三修（2026-11-29，`full-function-test-2026-11-29.md`）
+
+| # | 现象（报告条目） | 根因 | 修法 |
+| --- | --- | --- | --- |
+| T1 | §3/§17.1 `mc_move walk` 深水判定 `inDeepWater` 后仍继续下沉溺亡 | `walkTo` 循环只在**结束时**判 `isInWater` 并返回原因，过程中一直朝目标按 forward + 跳，从不回头找岸 | `movement-helper.mjs` 新增 `findEscapeLand()` 环扫最近可站立陆地；`walkTo` 检测"自身在液体里且目标不在"→ 切逃生模式（持续 jump 上浮 + 朝陆地游），上岸恢复原目标；找不到岸或 >120 tick 尽快返回 `inDeepWater` |
+| T2 | §4/§5/§17.2 `mc_act{place}` / `mc_build` 约 30% 报 "the block is still air" | ① `#placeRefs` 只按"ref 离玩家距离"排序，可能选到**背对玩家**的面（点击射线打不中）；② 我们 `lookAt(facePoint)` 后，`_genericPlace`（generic_place.js:37）又 lookAt 一次，两次转头之间视角抖动 | 排序先按"面法线是否朝向玩家"分组再按距离；改用 `_placeBlockWithOptions + forceLook:'ignore'` 跳过二次 lookAt |
+| T3 | §7/§17.5 `mc_collect` 偶发 "掉落没进包" 误报（实际已入包） | 挖矿掉落被爆开效果弹开几格 >4 格，`sweepDrops` 扫不到；且只在最后查一次背包，漏掉"走动中已被自动吸走"的增量 | 捡取半径 4→6；等待期间与每走近一个掉落物后都复查 `countGain`，已进包就立即返回 |
+
+自检新增 6 条断言：`findEscapeLand` 能找岸 / 全水返回 null / `walkTo` 接入上浮逃生 / 面朝向排序 / 跳过二次 lookAt / 掉落半径与边走边查。
+
 ### A8. 🔴 beta.7 整插件加载失败（2026-11-29，github: 安装）
 
 | # | 现象 | 根因 | 修法 |

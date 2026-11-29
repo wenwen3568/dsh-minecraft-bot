@@ -22,7 +22,7 @@ import { offlineUuid, dashUuid } from './accounts.mjs'
 import { supportedRange, isVersionSupported } from './mcversion.mjs'
 import { attachPlugins, hasPlugin, pluginStatus, pluginAvailability, autoEatControl } from './plugins.mjs'
 import { craftItem, craftPlan, listRecipes, findCraftingTable, countItem, inventoryCounts, countGain, dropNamesFor, pickFuel, CRAFTING_TABLE, FURNACE_NAMES } from './craft.mjs'
-import { COST_INF, COSTS, COEFFICIENTS, MIN_DIST_PATH, MinHeap, MovementTracker, findPathAStar, avoidWalkingInto, calculateMoveCost, canWalkThrough, canWalkOn, canPlaceAgainst, findPlacePosition, generateMoveInputs, isStuck, isWater, isLava, isClimbable, snapStartPosition, scanAhead, octileDistance } from './movement-helper.mjs'
+import { COST_INF, COSTS, COEFFICIENTS, MIN_DIST_PATH, MinHeap, MovementTracker, findPathAStar, avoidWalkingInto, calculateMoveCost, canWalkThrough, canWalkOn, canPlaceAgainst, findPlacePosition, generateMoveInputs, isStuck, isWater, isLava, isClimbable, snapStartPosition, scanAhead, findEscapeLand, octileDistance } from './movement-helper.mjs'
 import { EventEmitter } from 'node:events'
 import { createRequire } from 'node:module'
 import { writeFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, appendFileSync } from 'node:fs'
@@ -1745,10 +1745,40 @@ export class McBot extends EventEmitter {
       for (const k of ['forward', 'jump', 'back', 'left', 'right', 'sprint', 'sneak']) b.setControlState(k, false)
       sprinting = false
     }
+    let escapeTarget = null          // 深水逃生：当前要游向的陆地格
+    let escapeTicks = 0              // 逃生已用 tick（防找不到陆地时无限游）
     try {
       while (Date.now() - t0 < budget) {
         if (this.abortSignal?.aborted) throw abortError('走路', this.abortSignal)
         const pos = b.entity.position
+
+        /* 🔴 beta.8 真机事故：走进深水后旧逻辑一直朝对岸按 forward + 偶尔跳，结果是**一路沉下去溺亡**。
+         *    Baritone 遇水会先找岸。这里照做：一旦自身在液体里、而目标不在液体里，就切到"逃生模式"——
+         *    环扫最近可站立陆地，按住 jump 保持浮起并朝它游；上岸后恢复原目标。
+         *    找不到陆地（深海中央）则尽快返回 inDeepWater 让上层换路，而不是耗死在水里。 */
+        const selfInLiquid = Boolean(b.entity.isInWater || b.entity.isInLava)
+        let destInLiquid = false
+        try { const blk = b.blockAt(new Vec3(Math.floor(dest.x), Math.floor(dest.y), Math.floor(dest.z))); destInLiquid = Boolean(blk && isLiquid(blk.name)) } catch {}
+        if (selfInLiquid && !destInLiquid) {
+          escapeTicks++
+          if (!escapeTarget || escapeTicks % 20 === 0) escapeTarget = findEscapeLand(b, pos, { radius: 6 })
+          if (!escapeTarget || escapeTicks > 120) {
+            release()
+            return { arrived: false, reason: 'inDeepWater', position: { x: Math.floor(pos.x), y: Math.floor(pos.y), z: Math.floor(pos.z) }, ms: Date.now() - t0, remaining: Number(Math.hypot(dest.x - pos.x, dest.z - pos.z).toFixed(2)) }
+          }
+          const ex = escapeTarget.x - pos.x, ez = escapeTarget.z - pos.z
+          if (Math.hypot(ex, ez) < 0.8) {
+            escapeTarget = null; escapeTicks = 0   // 到岸了，恢复原目标
+          } else {
+            await this.#t(b.lookAt(new Vec3(escapeTarget.x, escapeTarget.y + 1.6, escapeTarget.z), true), 'lookAt', '深水逃生转向')
+            b.setControlState('forward', true)
+            b.setControlState('back', false)
+            b.setControlState('jump', true)         // 水里持续上浮，别沉底
+            b.setControlState('sprint', false)
+            await sleep(120)
+            continue
+          }
+        }
         // ①b 路点推进：走到 A* 路点（1.2 格内）就切下一个；走完再直奔目标
         while (waypointIdx < waypoints.length &&
                Math.hypot(pos.x - waypoints[waypointIdx].x, pos.z - waypoints[waypointIdx].z) <= 1.2) {
@@ -2471,10 +2501,16 @@ export class McBot extends EventEmitter {
     for (const [dx, dy, dz] of [[0, -1, 0], [0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]]) {
       const nb = b.blockAt(new Vec3(pos.x + dx, pos.y + dy, pos.z + dz))
       if (nb && nb.boundingBox === 'block') {
-        out.push({ ref: nb, face: { x: -dx, y: -dy, z: -dz }, dist: origin.distanceTo(nb.position) })
+        const face = { x: -dx, y: -dy, z: -dz }
+        // 面法线朝向玩家 = 玩家站在这面的外侧，准星能直接命中、服务端才认这次点击。
+        // 背对玩家的面（比如墙背后那面）即使 ref 更近也不能用——那正是 "block is still air" 的高发场景。
+        const toPlayer = { x: origin.x - (pos.x + 0.5), y: (origin.y + 1) - (pos.y + 0.5), z: origin.z - (pos.z + 0.5) }
+        const facing = face.x * toPlayer.x + face.y * toPlayer.y + face.z * toPlayer.z
+        out.push({ ref: nb, face, dist: origin.distanceTo(nb.position), facing })
       }
     }
-    out.sort((a, b) => a.dist - b.dist)
+    // 先按"面是否朝向玩家"分组，组内再按距离；朝向玩家的面优先尝试
+    out.sort((a, b) => (b.facing > 0 ? 1 : 0) - (a.facing > 0 ? 1 : 0) || a.dist - b.dist)
     return out
   }
 
@@ -2640,7 +2676,14 @@ export class McBot extends EventEmitter {
           0.5 + candidate.face.z * 0.5,
         )
         await this.#t(b.lookAt(facePoint, true), 'lookAt', '看向放置面')
-        await this.#t(b.placeBlock(candidate.ref, new Vec3(candidate.face.x, candidate.face.y, candidate.face.z)), 'place', '放置方块')
+        // 🔴 mineflayer 的 placeBlock 内部会**再 lookAt 一次**那个面（generic_place.js:37），
+        //    我们上面已经 lookAt 过了；用 _placeBlockWithOptions + forceLook:'ignore' 跳过第二次转头，
+        //    避免两个 lookAt 之间视角抖动导致服务端判定射线打偏（"block is still air" 的来源之一）。
+        const faceVec = new Vec3(candidate.face.x, candidate.face.y, candidate.face.z)
+        const placeCall = typeof b._placeBlockWithOptions === 'function'
+          ? b._placeBlockWithOptions(candidate.ref, faceVec, { swingArm: 'right', forceLook: 'ignore' })
+          : b.placeBlock(candidate.ref, faceVec)
+        await this.#t(placeCall, 'place', '放置方块')
         await sleep(200)
         if (b.blockAt(pos)?.name === item.name) { ok = true; break }
         lastErr = new Error('这一面放置后目标格没变（服务端可能拒了这次放置）')
@@ -3097,24 +3140,32 @@ export class McBot extends EventEmitter {
     const sweepDrops = async (pos, blockName, budgetMs = 6000) => {
       const want = new Set(namesOf(blockName))
       const before = inventoryCounts(b)
-      // 掉落物不是瞬间出现的（itemDrop 在 dig 完成后几 tick 才到），先短暂等一下
+      const DROP_RADIUS = 6     // 掉落物会被挖矿的爆开效果弹开几格，4 格太小会漏
+      // 掉落物不是瞬间出现的（itemDrop 在 dig 完成后几 tick 才到），先短暂等一下；
+      // 🔴 等的过程里也持续看背包：走过去之前玩家可能已经被 minecraft 自动吸走掉落物，
+      //    只在最后看一次会错过"已经进包又没动"的增量 ⇒ 误报"掉落没进包"。
       for (let t = 0; t < 8; t++) {
+        const g = gainOf(before, inventoryCounts(b), blockName)
+        if (g > 0) return g
         const near = Object.values(b.entities ?? {}).some((e) =>
           e?.objectType === 'Item' && want.has(e.name)
-          && e.position.distanceTo(new Vec3(pos.x, pos.y, pos.z)) <= 4
+          && e.position.distanceTo(new Vec3(pos.x, pos.y, pos.z)) <= DROP_RADIUS
         )
         if (near) break
         await sleep(150)
       }
       const drops = Object.values(b.entities ?? {}).filter((e) =>
         e?.objectType === 'Item' && want.has(e.name)
-        && e.position.distanceTo(new Vec3(pos.x, pos.y, pos.z)) <= 4
+        && e.position.distanceTo(new Vec3(pos.x, pos.y, pos.z)) <= DROP_RADIUS
       )
       for (const drop of drops.slice(0, 4)) {
         try {
           await this.gotoPoint({ x: drop.position.x, y: drop.position.y, z: drop.position.z },
-            { arrive: 1.5, budget: budgetMs, allowFreeMotion: false })
+            { arrive: 1.8, budget: budgetMs, allowFreeMotion: false })
         } catch { /* 单个掉落物捡不到就跳过 */ }
+        // 每走近一个就复查一次，别等全部走完才看
+        const g = gainOf(before, inventoryCounts(b), blockName)
+        if (g > 0) return g
       }
       return gainOf(before, inventoryCounts(b), blockName)
     }
