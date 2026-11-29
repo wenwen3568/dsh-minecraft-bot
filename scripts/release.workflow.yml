@@ -29,18 +29,34 @@ jobs:
           node-version: '22'
           cache: npm
           registry-url: 'https://registry.npmjs.org'   # npm 发布要用它写临时的 .npmrc
+      - run: node tools/check-lock-sync.mjs
       - run: npm ci --no-audit --no-fund
 
       - name: 发布前必须全绿
         run: node tools/check-core.mjs && node selfcheck.mjs
 
-      - name: tag 必须和 package.json 版本一致
+      - name: 确定发布版本（tag 推送严格校验；手动触发按 package.json）
+        id: ver
         run: |
           set -euo pipefail
-          TAG="${GITHUB_REF_NAME#v}"
           PKG="$(node -p "require('./package.json').version")"
-          echo "tag=$TAG  package.json=$PKG"
-          [ "$TAG" = "$PKG" ] || { echo "::error::tag 与 package.json 版本不一致"; exit 1; }
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            TAG="${GITHUB_REF_NAME#v}"
+            echo "tag=$TAG  package.json=$PKG"
+            # 2026-11 真事：tag v0.2.0-beta.7 但 package.json 还是 beta.6 → 整条红叉。
+            [ "$TAG" = "$PKG" ] || { echo "::error::tag 与 package.json 版本不一致：tag=$TAG，package.json=$PKG。请改 tag 或升级 package.json 后重发"; exit 1; }
+          else
+            # workflow_dispatch 在分支上跑，GITHUB_REF_NAME=main 不是版本 → 用 package.json 版本当 tag
+            echo "::notice::手动触发（$GITHUB_REF_NAME）没有 v* tag，按 package.json 版本 $PKG 发布"
+            TAG="$PKG"
+          fi
+          # CHANGELOG 缺节时正文会是空的（beta.7 的另一个坑）——提前拦，别等发完了才发现
+          grep -Fq "## [$PKG]" CHANGELOG.md || { echo "::error::CHANGELOG.md 里找不到 [$PKG] 节，先补更新日志再发版"; exit 1; }
+          echo "version=$PKG" >> "$GITHUB_OUTPUT"
+          # gh release create 要的是**带 v 的 git tag**（tag 推送时 GITHUB_REF_NAME 自带 v）
+          REFTAG="${GITHUB_REF_NAME#refs/tags/}"
+          case "$REFTAG" in v*) ;; *) REFTAG="v$PKG" ;; esac
+          echo "reftag=$REFTAG" >> "$GITHUB_OUTPUT"
 
       - name: 打 zip 产物（解压就是一个可直接安装的插件目录）
         run: |
@@ -88,10 +104,16 @@ jobs:
       - name: 建 GitHub Release 并挂上 zip
         env:
           GH_TOKEN: ${{ github.token }}
+          REL_TAG: ${{ steps.ver.outputs.reftag }}
         run: |
           set -euo pipefail
-          gh release create "$GITHUB_REF_NAME" \
-            --title "$GITHUB_REF_NAME" \
+          # 重跑/补发时 release 可能已存在 → 先删旧的再建（--clobber 对 notes-file 不稳，显式删更可靠）
+          if gh release view "$REL_TAG" >/dev/null 2>&1; then
+            echo "::notice::Release $REL_TAG 已存在，删除后重建（补发场景）"
+            gh release delete "$REL_TAG" --yes
+          fi
+          gh release create "$REL_TAG" \
+            --title "$REL_TAG" \
             --notes-file notes.md \
             dsh_minecraft_bot-*.zip
 
