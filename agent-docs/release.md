@@ -35,20 +35,27 @@
 
 ## 2. `release.yml` 行为（推 tag 后）
 
-1. 跑 `check-core` + `selfcheck`（全绿才继续）；
-2. 校验 tag == `package.json.version`；
+1. `node tools/check-lock-sync.mjs` → 跑 `check-core` + `selfcheck`（全绿才继续）；
+2. **确定发布版本**：tag 推送严格校验 tag == `package.json.version`；
+   `workflow_dispatch` 手动触发时 `GITHUB_REF_NAME=main` 不是版本，**按 `package.json` 版本当 tag**（2026-11-28 手动触发误把 main 当版本导致红叉的修复）；
+   同时检查 `CHANGELOG.md` 里有 `## [<版本>]` 节，缺节当场红，不再"发完了正文是空的"；
 3. `npm pack` → 解包 → 打 **zip**（不是 .tgz）；
 4. 用 `.notes.cjs` 从 `CHANGELOG.md` 提取 `## [<版本>]` 那一节当 Release 正文（**不用 `--generate-notes`**，不用 diff）；
-5. `gh release create` 挂 zip；
+5. `gh release create` 挂 zip；若同名 Release 已存在（重跑/补发场景）先 `gh release delete --yes` 再建；
 6. **npm "先探再发"**：探测仓库 secret `NPM_TOKEN` —— 有才发（发布前再查 `npm view <pkg>@<版本>` 防重复，已存在则跳过）；
    **没有就打一条 notice 跳过，工作流照样绿**（2026-09-17 的教训：token 失效让"整条红叉、而发布其实早就成功"）。
 
+> 🔴 2026-11-29 真事：tag `v0.2.0-beta.7` 对应的提交里 `package.json` 还是 `0.2.0-beta.6`、CHANGELOG 也没有该版本节，
+> 于是「tag 校验」红叉、后续全跳过。发版前务必**升版本 + 补 CHANGELOG 节**再打 tag（见 §1）。
+> 手工修好历史 tag（移动 tag / 补 Release）只在 maintainer 明确要求时做，agent 不擅自 force push tag。
+
 ## 3. `ci.yml` 行为（push main / dev / PR）
 
-- **check 矩阵**：ubuntu（Node 22 / 24）+ windows（Node 22）→ `npm ci` → `check-core` → `selfcheck`；
-- **package job**（全绿后）：`npm pack` 核对 tarball —— 必含
+- **check 矩阵**：ubuntu（Node 22 / 24）+ windows（Node 22）→ **`check-lock-sync`（在 npm ci 之前）** → `npm ci` → `check-core` → `selfcheck`；
+  锁定检查必须排在 `npm ci` **之前**：否则 lock 不同步时 npm ci 先红，后面的指引步骤根本不执行（2026-11-24/25 历史失败就是这样）。
+- **package job**（全绿后）：`check-lock-sync` → `npm ci` → `npm pack` 核对 tarball —— 必含
   `package.json/index.js/client.js/selfcheck.mjs/cordis.patch.yml/LICENSE/README.md/tools/check-core.mjs`；
-  **不得**混进 `node_modules/`、`logs/`、`accounts.json`、`config.json`、`.minecraft-bot`；上传 artifact。
+  **不得**混进 `node_modules/`、`logs/`、`accounts.json`、`config.json`、`.minecraft-bot`；再跑干净环境 import 回归，最后上传 artifact。
 
 ## 4. 落地 / 修工作流文件（workflow scope 坑）
 
