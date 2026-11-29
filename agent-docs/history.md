@@ -39,6 +39,14 @@
 | C-I3 | `workflow_dispatch` 手动触发 Release 必红 | `GITHUB_REF_NAME=main` 被当成版本号 | 非 tag 触发时用 `package.json` 版本当 tag |
 | C-I4 | 补发 Release 时 `gh release create` 撞已存在 | 没有清理旧 Release | 建之前先 `gh release delete --yes` |
 
+### A4. 插件显示名与包名统一（2026-11-29）
+
+| # | 现象 | 根因 | 修法 |
+| --- | --- | --- | --- |
+| N1 | DSH 插件页显示 `dsh_minecraft_bot`（下划线），用户要求 `dsh-minecraft-bot` | `locale/*.json` 的 `meta.title` 是显示名来源，原来是 "Minecraft Bot"；而包名 / bundle id / v4 `source.kind` / 状态目录名还用着下划线写法 | 全仓库改为连字符 `dsh-minecraft-bot`：package.json + lock + `cordis.patch.yml` + locale 标题 + bundle id + v4 `source.kind:'plugin:dsh-minecraft-bot'` + CI tarball glob；显示名由 `readPluginMeta` 实测确认 |
+| N2 | 改状态目录名会让老用户"账户没了/设置全丢" | 老数据在 `$DSH_HOME/dsh_minecraft_bot/`（更早还有 `whale_craft/`） | `migrateLegacyStateDir` 改成按 `['whale_craft','dsh_minecraft_bot']` 顺序迁移，自检覆盖两条；受保护路径正则同时认新老写法 |
+| N3 | 包名 `_`→`-` 后，`npm ci` 因 lock 不同步会先红 | `package-lock.json` 的 `name` 与 `packages[""].name` 还留旧名（连版本号也是 beta.4 的陈旧值） | 同步 lock 的 name 与 version；`check-lock-sync` 在 `npm ci` 之前跑；干净目录 `npm pack → install → import('dsh-minecraft-bot')` 实测通过 |
+
 > 本次只修工作流的**触发/顺序/校验**，没有移动或强推历史 tag，也没有覆盖已有的 Release 产物。
 
 ### A2. 走路/寻路系（2026-11-29，参考 Baritone 优化）
@@ -98,7 +106,7 @@
 | # | 事件 | 要点 |
 | --- | --- | --- |
 | F1 | e2e 清场步骤**把用户刚加的认证服务器删了** | 立隔离规矩：`tools/isolate.mjs`（独立 state/memory + `MCBOT_NO_PRESET_WRITE`） |
-| F2 | 2026-09-30 `runDsh` 漏传 `DSH_HOME` → 一条 `dsh plugin add link:` **把生产 web profile 的 dsh_minecraft_bot 从 npm 版换成本地 link** | 规矩升级：env 显式传给**每一个**子进程，不依赖继承（见 dev-workflow.md §1） |
+| F2 | 2026-09-30 `runDsh` 漏传 `DSH_HOME` → 一条 `dsh plugin add link:` **把生产 web profile 的 dsh-minecraft-bot 从 npm 版换成本地 link** | 规矩升级：env 显式传给**每一个**子进程，不依赖继承（见 dev-workflow.md §1） |
 | F3 | 2026-09-30 仓库 `.git/` 的**松散文件（HEAD/config/index/hooks/info）全部消失**，只剩 `objects/pack` 与 refs | 已按"`git init` + `symbolic-ref HEAD refs/heads/main` + `remote add origin` + `git reset` 重建 index"恢复，历史一条不丢、`git fsck` 干净；**再犯=坐实是运行时某环节干的**——先抓现场（当时哪个 DSH/IDE 在动这个目录），别急着重克隆（pack 和 refs 通常都在） |
 | F4 | 自检在中文用户名路径下 `EPERM: mkdir` 崩（2026-09-24，issue #1 附带） | `new URL(...).pathname` 会把非 ASCII 百分号编码（`%E4%B8%80…`）——自检里一律 `fileURLToPath` |
 | F5 | 自建 preset 的工具组补丁**静默失效**（issue #1） | `agentPresets.list()` 是 async、探测时机/来源不对；必须用**同步 `svc.roots` 扫目录**判断"这个部署里有没有那个包" |
@@ -108,7 +116,7 @@
 | F9 | `mc_kit_share` 被删（2026-09-16） | 它只是在调宿主**另装**的 `dsh-file-host`，不是插件自己的实现；"让用户看到文件"改走宿主 `present` + 本插件 `mc_kit_express`。自检留了"已移除 / 无文件服务器残留"断言防回归 |
 | F10 | 26.2 按键上报兼容层（`player_input`）整体移除（2026-10-02） | 上游还连不了 26.2——mineflayer 4.39.0 的 testedVersions 只到 26.1；minecraft-data 3.117.0 只收了 26.2 的**元数据**、没有数据目录（`minecraft-data('26.2')` 为 null）。插件里的该层属于不完整支持 → 代码 + 自检断言整体撤掉，留"已移除"护栏防残代码；将来上游就绪，按 CHANGELOG 0.1.7 的方案（先查后发）重建 |
 | F11 | 官方 dsh-desktop / 干净安装上插件 **`failed to import`**（issue #5，2026-10-04） | `index.js` 顶层**静态** import 两个 optional peer（`@deepseek-ai/dsh-tools`/`schemastery`）——包管理器永不装、desktop 上宿主包在 `app.asar` 里喂不进来 ⇒ 模块**链接期**失败（与 B1 的 dsh-llm 漏依赖同族，这次是"包在宿主里但插件解析不到"）。修法：两个包全部**可缺省**（`src/tool-def.mjs` 宿主优先/内置兜底；Config 拿不到 schemastery 就**不导出**、apply 自己兜默认值）。**本机 link 安装测不出来** ⇒ 新增"无宿主模拟"子进程自检 + CI 干净安装回归（已反证：改回静态 import 必红） |
-| F12 | v4 会话格式下**提示词注入/看门狗唤醒整轮失败** + 看门狗 job 挂不上（PR #2 @swan3146 的真机实验；2026-10-04 核实并修） | ① `source.kind` 写死 V3 包装值 `'plugin'`，**v4 准入点名拒绝**（规范值 `plugin:dsh_minecraft_bot`，宿主 `createUserMessage` 对 source 原样透传不修正）；② jobs 的 `owner`/`caller` 只认**会话 id 字符串**（`resolveOwner()` 拿它查 agents 注册表 `agents.get(session)`、`assertAccess()` 按 `job.owner.id === caller` 比对）——传 agent 对象 ⇒ job 挂不上（静默降级"无 job 模式"）、kill 被判"别人的 job"。两条都拿 desktop 0.2.0-rc.2 的 `app.asar` 逐字核对过（本机会话文件即 `session.v4.jsonl.zstd`）。修法：两处 source 改 v4 规范值；start/kill/list 全改传 `agent.id`，拿不到 id 不挂无主 job |
+| F12 | v4 会话格式下**提示词注入/看门狗唤醒整轮失败** + 看门狗 job 挂不上（PR #2 @swan3146 的真机实验；2026-10-04 核实并修） | ① `source.kind` 写死 V3 包装值 `'plugin'`，**v4 准入点名拒绝**（规范值 `plugin:dsh-minecraft-bot`，宿主 `createUserMessage` 对 source 原样透传不修正）；② jobs 的 `owner`/`caller` 只认**会话 id 字符串**（`resolveOwner()` 拿它查 agents 注册表 `agents.get(session)`、`assertAccess()` 按 `job.owner.id === caller` 比对）——传 agent 对象 ⇒ job 挂不上（静默降级"无 job 模式"）、kill 被判"别人的 job"。两条都拿 desktop 0.2.0-rc.2 的 `app.asar` 逐字核对过（本机会话文件即 `session.v4.jsonl.zstd`）。修法：两处 source 改 v4 规范值；start/kill/list 全改传 `agent.id`，拿不到 id 不挂无主 job |
 | F13 | 部分 DSH 版本上**切不进 MC 模式**：`persona … invalid config: - $text missing required value`（0.1.3） | persona 的"人设正文"字段名**跨 DSH 版本变过**（老版 `text`、新版 `prefix`），而 `ensureMcPreset` 此前写死 `prefix`。修法：键名**跟着该部署自带的源 preset 走**（源用 `text` 就用 `text`），只替换正文值、绝不新增对方 schema 里没有的键；认不出结构就一行都不动并记日志。启动自检对**插件自建的** preset 做键名核对与自动修复（`MC_PRESET_SPEC` 升版会重建），手写/改过的那份一律不碰 |
 | F14 | **从 npm/registry 安装（非 link）的插件一律 `failed to import`**、整个不激活；**本机 link 调试却正常**（2026-10-06；issue #5 里 @Pub-Polaris 已顺带点出） | 宿主 `dsh-app-boot` 用 `ResolutionRouter` 补丁了 CJS `Module._resolveFilename`；其 `routeScoped()`（`lib/index.js` 约 1422 行）**对 link 层提前 `routeLinked` 返回、只有非 link 层**才走 `for (const p of createRequire(parent).resolve.paths(name))`。而 `readable-stream@4` 里是 `require('process/')`（**尾部带斜杠**，它留给打包器的写法）——普通 Node 把 `process/` 当内置 `process`，但 `resolve.paths('process/')` 返回 **null** ⇒ `for...of null` 抛 `TypeError: createRequire.resolve.paths is not a function or its return value is not iterable`。插件加载 mineflayer（依赖链含 readable-stream）时即炸 ⇒ bundle 拿不到 fiber、宿主只报一句 `failed to import`（本机 link 安装测不出）。**宿主 bug、与本插件无关**（issue #5 里已单独报给 DSH）。修法：`src/resolver-shim.mjs`（`index.js` 首条 import，必须早于 core.mjs）包一层 `_resolveFilename`，只在该 TypeError 时兜底 |
 | F15 | `mc_kit_memory` 被删（2026-10-07） | 与宿主受限文件工具（read/write/edit/glob/grep/read_image，guard 已限在 `.minecraft-bot/` 内）功能重叠 —— **删工具不删模型**：固定目录、README 索引、`MemoryStore`（`src/memory.mjs`）与自检单元测试保留（索引注入见 F16）。自检改留 "mc_kit_memory 已移除" 断言防回归。已知缺口（等宿主补）：宿主暂无删文件工具、无二进制 `put` |
@@ -123,7 +131,7 @@
 
 | 决策 | 理由 |
 | --- | --- |
-| 事件唤醒只走 `mc_watch` **一条通道**、注入是"插件提示行" | 用户明确要求：**提示词注入，不模拟用户发言**。`source:{kind:'plugin:dsh_minecraft_bot',form:'notice'}`（v4 规范值）被宿主渲染成折叠一行；`agent.followup`/queue 类通道写死 `{kind:'user'}`，禁用 |
+| 事件唤醒只走 `mc_watch` **一条通道**、注入是"插件提示行" | 用户明确要求：**提示词注入，不模拟用户发言**。`source:{kind:'plugin:dsh-minecraft-bot',form:'notice'}`（v4 规范值）被宿主渲染成折叠一行；`agent.followup`/queue 类通道写死 `{kind:'user'}`，禁用 |
 | 看门狗挂宿主 **job**（`kind:'mc-watch'`，整局存活） | 宿主任务条可见、可被"强制停止"；宿主 kill job → `cancel` → disarm 兜底 teardown，不会留孤儿 |
 | 行事准则叫 `RULES.md` 而不是 `AGENTS.md` | 避开宿主对 `AGENTS.md`/`CLAUDE.md` 的自动注入（不受插件开关控制）；改名后注入只剩插件一条、且只对 MC 模式生效 |
 | **连接参数全在 `mc_connect` 工具里**，Config 只留行为配置 | AI 按用户指令/记忆决定连哪；Config 无凭据可泄露；旧字段保留为 deprecated fallback |

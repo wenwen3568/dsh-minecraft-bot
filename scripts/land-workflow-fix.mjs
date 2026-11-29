@@ -1,5 +1,5 @@
 /**
- * dsh_minecraft_bot · 落地 release 工作流（`npm run release:workflow-fix`）
+ * dsh-minecraft-bot · 落地 release 工作流（`npm run release:workflow-fix`）
  * ============================================================================
  * 为什么需要它（2026-09-17 起，2026-10-08 改成通用同步）：
  *   · `.github/workflows/*` 不总能经普通 `git push` 落地：GitHub 硬规则要求 token 有
@@ -65,7 +65,7 @@ function readToken () {
   return ''
 }
 
-console.log('dsh_minecraft_bot · 落地 release 工作流（模板 → .github/workflows/release.yml，Contents API 优先）')
+console.log('dsh-minecraft-bot · 落地 release 工作流（模板 → .github/workflows/release.yml，Contents API 优先）')
 if (!existsSync(TEMPLATE)) die(`找不到模板 ${TEMPLATE}`)
 const want = readFileSync(TEMPLATE, 'utf8')
 const now = existsSync(TARGET) ? readFileSync(TARGET, 'utf8') : ''

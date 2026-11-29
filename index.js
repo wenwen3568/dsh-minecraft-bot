@@ -1,5 +1,5 @@
 /**
- * dsh_minecraft_bot —— DSH 原生 Minecraft Agent 插件（host 半端）
+ * dsh-minecraft-bot —— DSH 原生 Minecraft Agent 插件（host 半端）
  * ============================================================================
  * 目标：把"我"接进 MC 做成**一等公民**，而不是外挂一个 MCP 子进程。
  *
@@ -15,7 +15,7 @@
  *     唤醒**同一个会话**）。本插件**不存在**任何跨会话唤醒实现。
  *
  * 机器人核心在 ./src/core.mjs（不依赖 DSH，可独立测试）。
- * 挂载：profile cordis.patch.yml 里 `- id: dsh_minecraft_bot / name: dsh_minecraft_bot`。
+ * 挂载：profile cordis.patch.yml 里 `- id: dsh-minecraft-bot / name: dsh-minecraft-bot`。
  * ============================================================================
  */
 /* 🔴 2026-10-04（GitHub issue #5）：这里**曾经**是两行静态 import（`@deepseek-ai/schemastery` /
@@ -59,7 +59,7 @@ import { normalizeGameMode, DEFAULT_GAME_MODE } from './src/game-modes.mjs'
 import { effectiveCapabilities, CHEAT_COMMANDS } from './src/game-modes.mjs'
 import { waitForEvents } from './src/wait.mjs'
 
-export const name = 'dsh_minecraft_bot'
+export const name = 'dsh-minecraft-bot'
 export const inject = ['webServer', 'tools']
 
 /** 插件版本（`mc_capabilities` 会报给 Master；读不到就 unknown） */
@@ -168,7 +168,7 @@ class McSession {
     this.agentId = agentId
     this.config = config
     // 不传固定 config：连接参数走 connect()；instanceId 让每个会话有独立的锁与日志标识。
-    // 🔴 lockDir = 插件的家（`$DSH_HOME/dsh_minecraft_bot/`）：**别把锁文件写进插件包目录**
+    // 🔴 lockDir = 插件的家（`$DSH_HOME/dsh-minecraft-bot/`）：**别把锁文件写进插件包目录**
     //    （装进 node_modules 后可能是只读的，升级时也会被覆盖）——与日志同一条理由。
     this.bot = new McBot({ instanceId: agentId, ...(lockDir ? { lockDir } : {}) })
     this.mode = 'standby'           // standby / active / sleep
@@ -305,7 +305,7 @@ class McRegistry {
   constructor(ctx, config) {
     this.ctx = ctx
     this.config = config
-    /** 插件状态目录（`$DSH_HOME/dsh_minecraft_bot/`）：会话锁文件放这里，不写插件包目录 */
+    /** 插件状态目录（`$DSH_HOME/dsh-minecraft-bot/`）：会话锁文件放这里，不写插件包目录 */
     this.lockDir = null
     /** @type {Map<string, McSession>} */
     this.sessions = new Map()
@@ -318,7 +318,7 @@ class McRegistry {
       sess = new McSession(agentId, this.config, this.lockDir)
       sess.ensureWired(this.ctx)
       this.sessions.set(agentId, sess)
-      this.ctx.logger?.info?.(`[dsh_minecraft_bot] 新建会话实例：${agentId}`)
+      this.ctx.logger?.info?.(`[dsh-minecraft-bot] 新建会话实例：${agentId}`)
     }
     return sess
   }
@@ -332,7 +332,7 @@ class McRegistry {
     if (sess) {
       sess.destroy()
       this.sessions.delete(agentId)
-      this.ctx.logger?.info?.(`[dsh_minecraft_bot] 销毁会话实例：${agentId}`)
+      this.ctx.logger?.info?.(`[dsh-minecraft-bot] 销毁会话实例：${agentId}`)
     }
   }
 
@@ -391,7 +391,7 @@ export function apply(ctx, rawConfig) {
   if (!Array.isArray(config.mentions)) config.mentions = [...DEFAULT_MENTIONS]
   const registry = new McRegistry(ctx, config)
 
-  /* ── 插件状态目录（**配置 + 账户库**）：`$DSH_HOME/dsh_minecraft_bot/` ──────────────────
+  /* ── 插件状态目录（**配置 + 账户库**）：`$DSH_HOME/dsh-minecraft-bot/` ──────────────────
    * 🔴 2026-09-16 用户要求：配置和账户**不该躺在工作区里** —— 工作区是项目的家，
    *    插件有插件自己的家。宿主（app-boot）`ctx.provide('dshHomePath', …)` 给了这个路径，
    *    与 `$DSH_HOME/skills` / `.agent-presets` / `storages` / `attachments` 同一套规矩。
@@ -504,7 +504,7 @@ export function apply(ctx, rawConfig) {
     if (!sessionId) return null
     try { return ctx.get('agents')?.get?.(String(sessionId)) ?? null } catch { return null }
   }
-  logLine(`dsh_minecraft_bot：配置 ${pluginConfig.file}｜记忆 <会话工作区>/.minecraft-bot`
+  logLine(`dsh-minecraft-bot：配置 ${pluginConfig.file}｜记忆 <会话工作区>/.minecraft-bot`
     + `｜工具定义 ${toolDefKind() === 'host' ? '宿主 @deepseek-ai/dsh-tools' : '自带兜底'}`
     + `｜Config ${Config ? 'schema（宿主 schemastery）' : '无（宿主 schemastery 不可用）'}`)
 
@@ -656,7 +656,7 @@ export function apply(ctx, rawConfig) {
     return normalizeExpressBase(`${proto}://${host}`) ?? ''
   }
 
-  /* ─────────── MC账户库：元数据在 $DSH_HOME/dsh_minecraft_bot/accounts.json，凭据只进宿主凭据服务 ───────────
+  /* ─────────── MC账户库：元数据在 $DSH_HOME/dsh-minecraft-bot/accounts.json，凭据只进宿主凭据服务 ───────────
    * 🔴 LLM 永远拿不到密码/token：工具只回基本信息；凭据只在这两个 helper 里出现，且不外传。
    * ------------------------------------------------------------------------ */
   const accounts = new AccountStore({ dir: stateDir, logger: ctx.logger ?? null })
@@ -737,7 +737,7 @@ export function apply(ctx, rawConfig) {
         }
       }
       await accounts.refreshCredentialIndex()
-    } catch (e) { ctx.logger?.warn?.(`[dsh_minecraft_bot] 回写账户信息失败：${e.message}`) }
+    } catch (e) { ctx.logger?.warn?.(`[dsh-minecraft-bot] 回写账户信息失败：${e.message}`) }
   }
 
   /** 把"需要用户处理"的提示拼进错误里（让 LLM 知道该叫用户去「MC设置」） */
@@ -752,7 +752,7 @@ export function apply(ctx, rawConfig) {
   // 注入用的 AbortSignal（插件生命周期）。`sessionController.prompt` 是 @Remote 方法，
   // 签名 (request, signal)，**必须传 signal**——否则 undefined.throwIfAborted() 直接炸。
   const promptAbort = new AbortController()
-  ctx.effect(() => () => { try { promptAbort.abort() } catch {} }, 'dsh_minecraft_bot: prompt signal')
+  ctx.effect(() => () => { try { promptAbort.abort() } catch {} }, 'dsh-minecraft-bot: prompt signal')
 
   ctx.effect(() => () => { registry.destroyAll() })
 
@@ -869,7 +869,7 @@ export function apply(ctx, rawConfig) {
       await waitIdle(800)
     }
 
-    ctx.logger?.info?.(`[dsh_minecraft_bot] 强制停止 ${sessionId}｜${JSON.stringify(out)}`)
+    ctx.logger?.info?.(`[dsh-minecraft-bot] 强制停止 ${sessionId}｜${JSON.stringify(out)}`)
     return out
   }
 
@@ -913,9 +913,9 @@ export function apply(ctx, rawConfig) {
       }
       return originalArchive.call(this, sessionId)
     }
-    scope.effect(() => () => { wsRegistry.archiveSession = originalArchive }, 'dsh_minecraft_bot: archive guard')
+    scope.effect(() => () => { wsRegistry.archiveSession = originalArchive }, 'dsh-minecraft-bot: archive guard')
     logLine('已挂上归档保护（归档前自动停止 MC）')
-    scope.logger?.info?.('[dsh_minecraft_bot] 已挂上归档保护（归档前自动停止 MC）')
+    scope.logger?.info?.('[dsh-minecraft-bot] 已挂上归档保护（归档前自动停止 MC）')
   }
 
   if (ctx.get('workspaceRegistry') === undefined) {
@@ -934,7 +934,7 @@ export function apply(ctx, rawConfig) {
 
   /**
    * 设置页要的那几项配置（集中一处，GET/PATCH 共用）。
-   * 全局键来自 PluginConfig（`$DSH_HOME/dsh_minecraft_bot/config.json`）；
+   * 全局键来自 PluginConfig（`$DSH_HOME/dsh-minecraft-bot/config.json`）；
    * 三个提示词开关是**按工作区**的（`<记忆根>/config.json`，src/wsconfig.mjs）。
    *
    * 🔴 `cwd` 可为 **null**（从插件菜单等"无会话/无工作区"入口打开设置时）：
@@ -1106,7 +1106,7 @@ export function apply(ctx, rawConfig) {
       url.searchParams.get('cwd') ?? b?.cwd,
     ).then((r) => (r ? r.cwd : null))
 
-    /* 账户 / 认证服务器是**全局**数据（`$DSH_HOME/dsh_minecraft_bot/accounts.json` + 凭据库），
+    /* 账户 / 认证服务器是**全局**数据（`$DSH_HOME/dsh-minecraft-bot/accounts.json` + 凭据库），
      * 不绑工作区：从插件菜单等"无工作区"入口打开设置也要能增删账户 —— 所以这组**不走 settingsGate**。
      * （顺带"点开设置即建档 .minecraft-bot"的副作用改由 config GET 承担，见下。） */
     if (path === '/api/mc/accounts' && req.method === 'GET') {
@@ -1416,7 +1416,7 @@ export function apply(ctx, rawConfig) {
   ctx.effect(() => {
     void syncExpressServer()
     return () => { void expressServer.stop() }
-  }, 'dsh_minecraft_bot: 发布区独立端口（desktop 模式）')
+  }, 'dsh-minecraft-bot: 发布区独立端口（desktop 模式）')
 
   /** 分支标题 +1（保留半角/全角括号），与宿主 `ClientSessions.fork` 的 `increaseTitle` 同款。 */
   const increasedForkTitle = (title) => {
@@ -1497,7 +1497,7 @@ export function apply(ctx, rawConfig) {
         ok: false,
         error: `没能把新会话切到 MC+ 模式：${presetError ?? '未知原因'}`,
         hint: notFound
-          ? 'MC+ 模式（preset id：minecraft-plus）没装或没注册——先确认 dsh_minecraft_bot 的 preset 已随插件加载。'
+          ? 'MC+ 模式（preset id：minecraft-plus）没装或没注册——先确认 dsh-minecraft-bot 的 preset 已随插件加载。'
           : (rolledBack ? '已回撤这次分支，源会话不受影响。可稍后重试，或手动新建一个 MC+ 会话。'
             : '这次分支**没能自动回撤**，会话列表里可能多出一个普通会话，可自行忽略/归档。'),
         rolledBack,
@@ -1631,7 +1631,7 @@ export function apply(ctx, rawConfig) {
 
     /* ── 「连接到MC」弹窗点「连接」/ 局域网行：**注入提示词 + 让该会话跑一轮** ──────────
      * 🔴 这里**只注入、不真连**：真正的连接由 LLM 去调 `mc_connect` 完成（用户 2026-10-04 定）。
-     * 🔴 注入走**插件提示行**（`source.kind='plugin:dsh_minecraft_bot'`），**绝不冒充用户发言**；
+     * 🔴 注入走**插件提示行**（`source.kind='plugin:dsh-minecraft-bot'`），**绝不冒充用户发言**；
      *    唤醒范式照抄看门狗（先 interruptWait，再 steer——空闲起一轮、运行中插话）。
      * 历史只记**手动输入**的地址（`via!=='lan'`）；局域网直连不记。 */
     if (req.method === 'POST' && path === '/api/mc/connect') {
@@ -1658,13 +1658,13 @@ export function apply(ctx, rawConfig) {
       try { registry.peek(sessionId)?.interruptWait?.('connect') } catch { /* 没在等就算了 */ }
       /**
        * 🔴 **新对话页**（`asUser:true`）：插件提示行在新会话里不灵（实测）⇒ **模拟玩家发言**：
-       *    来源 `kind:'user'`、正文前加 `[system] `。**对话中**仍走插件提示行（`plugin:dsh_minecraft_bot` + notice）。
+       *    来源 `kind:'user'`、正文前加 `[system] `。**对话中**仍走插件提示行（`plugin:dsh-minecraft-bot` + notice）。
        */
       const message = asUser
         ? userMessage({ content: [{ type: 'text', text: `[system] ${text}` }], source: { kind: 'user' } })
         : userMessage({
           content: [{ type: 'text', text }],
-          source: { kind: 'plugin:dsh_minecraft_bot', form: 'notice', summary: `连接到MC：${address}`.slice(0, 120) },
+          source: { kind: 'plugin:dsh-minecraft-bot', form: 'notice', summary: `连接到MC：${address}`.slice(0, 120) },
         })
       agent.steer(message)
       logLine(`连接到MC：已${asUser ? '投递玩家消息' : '注入提示词'}（${address}｜${accountLabel}｜via=${via}）`)
@@ -1714,12 +1714,12 @@ export function apply(ctx, rawConfig) {
         return
       }
       try { await handleMcApi(req, res) } catch (e) {
-        ctx.logger?.warn?.(`[dsh_minecraft_bot] /api/mc 处理失败：${e instanceof Error ? e.message : String(e)}`)
+        ctx.logger?.warn?.(`[dsh-minecraft-bot] /api/mc 处理失败：${e instanceof Error ? e.message : String(e)}`)
         sendJson(res, 500, { ok: false, error: e instanceof Error ? e.message : String(e) })
       }
     },
   }
-  ctx.effect(() => ctx.webServer.register(apiRoute), 'dsh_minecraft_bot: /api/mc 路由')
+  ctx.effect(() => ctx.webServer.register(apiRoute), 'dsh-minecraft-bot: /api/mc 路由')
 
   /**
    * 发布区服务路由（用户 2026-09-17 定稿）：`/api/minecraft-bot/express/<工作区 uuid>/<剩余路径>`。
@@ -1758,18 +1758,18 @@ export function apply(ctx, rawConfig) {
         }
         serveSharedFile(req, res, hit)
       } catch (e) {
-        ctx.logger?.warn?.(`[dsh_minecraft_bot] /api/minecraft-bot 处理失败：${e instanceof Error ? e.message : String(e)}`)
+        ctx.logger?.warn?.(`[dsh-minecraft-bot] /api/minecraft-bot 处理失败：${e instanceof Error ? e.message : String(e)}`)
         res.writeHead(500, { 'content-type': 'text/plain; charset=utf-8' })
         res.end('internal error')
       }
     },
   }
-  ctx.effect(() => ctx.webServer.register(shareRoute), 'dsh_minecraft_bot: /api/minecraft-bot 路由（发布区）')
+  ctx.effect(() => ctx.webServer.register(shareRoute), 'dsh-minecraft-bot: /api/minecraft-bot 路由（发布区）')
 
   // 启动自检标记：确认"插件到底加载了没"（同时写 minecraft-bot.log 与宿主日志）
   const startup = `插件已加载｜pid=${process.pid}｜每会话独立实例｜工具注册中…`
   logLine(startup)
-  ctx.logger?.info?.(`[dsh_minecraft_bot] ${startup}`)
+  ctx.logger?.info?.(`[dsh-minecraft-bot] ${startup}`)
 
   /* ─────────── 「遗言」网：未处理拒绝会要了整个 Harness 的命，至少把原因留下来 ───────────
    * 背景（2026-09-17 真机）：宿主的 `installFailLoud`（`apps/cli/src/profile-boot.ts:311` →
@@ -2021,7 +2021,7 @@ export function apply(ctx, rawConfig) {
       // 把自己的游戏名学进叫法（默认叫法里**没有**私人名字 —— 见 learnName 的注释）
       try { wd.learnName(sess.bot?.bot?.username) } catch { /* 拿不到就算了 */ }
       if (wd.config.autoArm && !wd.armed) {
-        try { wd.arm() } catch (e) { ctx.logger?.warn?.(`[dsh_minecraft_bot] 看门狗自动挂载失败：${e.message}`) }
+        try { wd.arm() } catch (e) { ctx.logger?.warn?.(`[dsh-minecraft-bot] 看门狗自动挂载失败：${e.message}`) }
       }
       // 连接完成 → 返回 mc_status 的内容（用户 2026-10-05 定）
       return mcStatusPayload(sess)
@@ -2205,7 +2205,7 @@ export function apply(ctx, rawConfig) {
     async execute(args, exec) {
       const lib = libraryInfo()
       return {
-        plugin: { name: 'dsh_minecraft_bot', version: PLUGIN_VERSION, dir: fileURLToPath(new URL('.', import.meta.url)) },
+        plugin: { name: 'dsh-minecraft-bot', version: PLUGIN_VERSION, dir: fileURLToPath(new URL('.', import.meta.url)) },
         game: {
           testedVersions: lib.testedVersions,
           oldest: lib.oldest,
@@ -3493,7 +3493,7 @@ export function apply(ctx, rawConfig) {
    *    · 两个都开时**先投工作区的，再投我们自己的**；
    *    · 每条都要让人**和 AI**一眼看出是哪个文件：折叠标题与正文首行都带**相对路径**
    *      （`AGENTS.md` 与 `.minecraft-bot/AGENTS.md` 是两回事）；
-   *    · `source` 写死 `{kind:'plugin:dsh_minecraft_bot', form:'notice'}`（v4 规范值）→ 插件提示行，不归到用户头上；
+   *    · `source` 写死 `{kind:'plugin:dsh-minecraft-bot', form:'notice'}`（v4 规范值）→ 插件提示行，不归到用户头上；
    *    · **不做 steer 兜底**（steer 空闲会"起一轮"＝没问就替用户说话）。
    */
   /**
@@ -3532,9 +3532,9 @@ export function apply(ctx, rawConfig) {
     return l
   }
 
-  /** 这条（会话日志里的）消息是不是**我们**（dsh_minecraft_bot）投的插件提示行
+  /** 这条（会话日志里的）消息是不是**我们**（dsh-minecraft-bot）投的插件提示行
    *  —— 认 `kind` 的 **v4 规范值**（回读日志用的判据，与投递侧同一口径；见 user-message.mjs 头注释） */
-  const isOurNotice = (m) => String(m?.source?.kind ?? '') === 'plugin:dsh_minecraft_bot' && m?.source?.form === 'notice'
+  const isOurNotice = (m) => String(m?.source?.kind ?? '') === 'plugin:dsh-minecraft-bot' && m?.source?.form === 'notice'
 
   /** 提示行正文里"它出自哪个文件"（首行 `Instructions from: <rel>`），取不到就 null */
   const noticeRelOf = (m) => {
@@ -3742,9 +3742,9 @@ export function apply(ctx, rawConfig) {
    */
   const noticeMessagesFor = (todo) => todo.map((it) => userMessage({
     content: [{ type: 'text', text: `Instructions from: ${it.rel}\n\n${it.text}` }],
-    // source.kind 用 **v4 规范值** `plugin:dsh_minecraft_bot`（v4 会话格式**拒绝**裸露的 'plugin'；
+    // source.kind 用 **v4 规范值** `plugin:dsh-minecraft-bot`（v4 会话格式**拒绝**裸露的 'plugin'；
     // 宿主 createUserMessage 对 source 原样透传、不会替我们修正）—— 见 src/user-message.mjs 头注释
-    source: { kind: 'plugin:dsh_minecraft_bot', form: 'notice', summary: it.title },
+    source: { kind: 'plugin:dsh-minecraft-bot', form: 'notice', summary: it.title },
   }))
 
   /** 记一笔台账（投出去的那些文件名 + 正文，供诊断与"内容变了就地更新"） */
@@ -3895,12 +3895,12 @@ export function apply(ctx, rawConfig) {
       registered: {
         'agents-md': sent.includes('.minecraft-bot/RULES.md'),
         'workspace-agents-md': sent.includes('AGENTS.md'),
-        'version-prompt': sent.some((r) => String(r).startsWith('dsh_minecraft_bot@')),
+        'version-prompt': sent.some((r) => String(r).startsWith('dsh-minecraft-bot@')),
       },
       segments: {
         'agents-md': sent.includes('.minecraft-bot/RULES.md'),
         'workspace-agents-md': sent.includes('AGENTS.md'),
-        'version-prompt': sent.some((r) => String(r).startsWith('dsh_minecraft_bot@')),
+        'version-prompt': sent.some((r) => String(r).startsWith('dsh-minecraft-bot@')),
       },
       // ⚠️ 这里只留**用户看不出来、又真的影响投递**的原因。
       //    "还没到投递时机 / 开关是关的" 这种**不用提示**（用户 2026-09-18：多余）——
@@ -3964,7 +3964,7 @@ export function apply(ctx, rawConfig) {
    * `mcModePresets` 里。然后做三件事：
    *   ① 工具可见性：对这个 agent 挂 `tools.restrict`（隐藏 mc_admin_*，以及配置的白/黑名单）
    *   ② 工具执行：注册**全局 guard** 硬拒 mc_admin_*（即使隐藏失效也调不动）
-   *   ③ 提示词：注入 dsh_minecraft_bot 专属指导（宿主的 AGENTS.md 注入之外，另加这一段）
+   *   ③ 提示词：注入 dsh-minecraft-bot 专属指导（宿主的 AGENTS.md 注入之外，另加这一段）
    * ------------------------------------------------------------------------ */
 
   /** 自动创建 preset 时的显示名（preset.yml 里的 `name:`） */
@@ -4170,7 +4170,7 @@ export function apply(ctx, rawConfig) {
       const dir = mcPresetDir(svc, id)
       if (!dir || !existsSync(dir)) return false
       writeFileSync(join(dir, MC_PRESET_MARKER), JSON.stringify({
-        createdBy: 'dsh_minecraft_bot',
+        createdBy: 'dsh-minecraft-bot',
         spec: MC_PRESET_SPEC,
         at: new Date().toISOString(),
         source: source ?? null,
@@ -4320,7 +4320,7 @@ export function apply(ctx, rawConfig) {
       }
 
       // preset id 必须是目录名（宿主 `PRESET_ID = /^[a-z0-9][a-z0-9-]*$/`）——
-      // 所以默认名单里的 `dsh_minecraft_bot`（下划线）**永远不可能是 preset id**，只能建 `minecraft` 这种。
+      // 默认名单里的 `dsh-minecraft-bot` 是**插件包名**，不是 preset id；要建的是 `minecraft` 这种。
       const target = pickPresetTarget(wanted)
       if (!target) {
         logLine(`没找到 MC 模式 preset，而 mcModePresets 里没有**合法**的 preset id（${wanted.join(' / ')}）→ 跳过`)
@@ -4673,7 +4673,7 @@ export function apply(ctx, rawConfig) {
       // ── 以下只对 MC 模式生效 ──────────────────────────────────────────────
       // ② 管理工具：MC 模式一律拒绝（隐藏之外再上一道硬锁）
       if (name.startsWith('mc_admin_')) {
-        return 'MC 模式会话不能读取或修改 dsh_minecraft_bot 配置——请在普通会话里用 mc_admin_config 改。'
+        return 'MC 模式会话不能读取或修改 dsh-minecraft-bot 配置——请在普通会话里用 mc_admin_config 改。'
       }
 
       // ②′ 调试工具：开关没开就硬拒（防 restrict 没套上；用户 2026-10-05）
@@ -4829,7 +4829,7 @@ export function apply(ctx, rawConfig) {
      *    监听器的返回值 ⇒ 恒定 `undefined` ⇒ 宿主 `agent-loop` 下一行 `decision.kind` 直接
      *    `TypeError: Cannot read properties of undefined (reading 'kind')`。
      *    **后果是 P0 级**：`turn/start` 之后、`step/start` 之前就抛，**任意会话、任意模式、每一轮**都失败，
-     *    装了插件就没法对话（真机 `dsh_minecraft_bot@0.1.4`，标准模式与 MC 模式一视同仁）。
+     *    装了插件就没法对话（真机 `dsh-minecraft-bot@0.1.4`，标准模式与 MC 模式一视同仁）。
      *
      *    正确写法（宿主自己的 `agent-instructions` 就是这么写的）：接第二个形参 `next` 并交棒，
      *    然后**用交棒拿回的结果做改写**（见下面 `enterWithNotices`）。
@@ -4851,13 +4851,13 @@ export function apply(ctx, rawConfig) {
       }))
     } catch { /* 老宿主没有这条瀑布 */ }
     return () => { for (const off of handlers) { try { off?.() } catch {} } }
-  }, 'dsh_minecraft_bot: mc-mode policy')
+  }, 'dsh-minecraft-bot: mc-mode policy')
 
   /* ── 管理工具：只有**非 MC 模式**会话能用（MC 模式看不见 + 调了被 guard 拒）── */
 
   ctx.tools.register(asTool({
     name: 'mc_admin_config',
-    description: '【管理】读写 dsh_minecraft_bot 的**全局配置**（服务器指令白名单、MC 模式的工具暴露、记忆目录…）。\n'
+    description: '【管理】读写 dsh-minecraft-bot 的**全局配置**（服务器指令白名单、MC 模式的工具暴露、记忆目录…）。\n'
       + '⚠️ **MC 模式会话看不见、也调不动它**（要改配置就在普通会话或 MC+模式 里改）。\n'
       + 'action：\n'
       + '· get（默认）看生效配置；给 path 只看某一项\n'
@@ -4874,7 +4874,7 @@ export function apply(ctx, rawConfig) {
       + '`*.example.com` 通配、`/正则/`、`*` 全部）/ `allowAllFetchDomains`（允许所有域名，默认 false）/ '
       + '`webFetchAllowHtml`、`webFetchAllowText`、`webFetchAllowImage`（允许的内容类型：网页 HTML / 文本 / 图片，'
       + '默认都 true；前两类受宿主限制只能粗到那两档，图片格式是**内置**的常见安全名单、不可配）。\n'
-      + '改完**立即生效**，落在 `$DSH_HOME/dsh_minecraft_bot/config.json`。（白名单只能"收窄"，不能凭空添加 preset 没挂的工具。）',
+      + '改完**立即生效**，落在 `$DSH_HOME/dsh-minecraft-bot/config.json`。（白名单只能"收窄"，不能凭空添加 preset 没挂的工具。）',
     parameters: {
       action: { type: 'string', description: 'get（默认）/ set / unset / reset / list' },
       path: { type: 'string', description: '配置项点号路径，如 commandWhitelist 或 mcMode.allowOtherTools' },
@@ -4907,7 +4907,7 @@ export function apply(ctx, rawConfig) {
    * 需求 6 的另一半："其他 Agent 要保留为它做扩展、写 Agent 的能力"。
    * 任何 .mjs 导出 `apply(api)` 即可；api 里给了 asTool / getSession / registry /
    * memory / ctx / config。这样别的会话可以给它加能力而**不用改这个文件**。
-   * 说明文档：dsh_minecraft_bot/extensions/README.md
+   * 说明文档：dsh-minecraft-bot/extensions/README.md
    * ------------------------------------------------------------------------ */
 
   ctx.effect(() => {
@@ -4924,15 +4924,15 @@ export function apply(ctx, rawConfig) {
             await mod.apply({ ctx, config, registry, asTool, getSession, ensureWatchdog, memoryFor, workspaceOf, logLine, Watchdog })
             const label = mod.name ?? f
             logLine(`扩展已加载：${label}`)
-            ctx.logger?.info?.(`[dsh_minecraft_bot] 扩展已加载：${label}`)
+            ctx.logger?.info?.(`[dsh-minecraft-bot] 扩展已加载：${label}`)
           }
         } catch (e) {
           logLine(`扩展 ${f} 加载失败：${e.message}`)
-          ctx.logger?.warn?.(`[dsh_minecraft_bot] 扩展 ${f} 加载失败：${e.message}`)
+          ctx.logger?.warn?.(`[dsh-minecraft-bot] 扩展 ${f} 加载失败：${e.message}`)
         }
       }
     })()
-  }, 'dsh_minecraft_bot: extensions')
+  }, 'dsh-minecraft-bot: extensions')
 
   /* ── 诊断 ── */
 

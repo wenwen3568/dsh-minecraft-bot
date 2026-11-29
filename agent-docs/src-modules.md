@@ -14,7 +14,7 @@
 - `withTimeout(promise, ms, label)`：race 守卫定时器**故意不 unref**（否则只剩它跑时进程提前退出）；超时错误带 `mcTimeout:true`。
 - `raceAbort(promise, signal, label)`：给 await 接 abort（宿主 cancel 不杀同进程 promise）；错误带 `mcAborted:true`。
 - `lossless(value)`：宿主工具返回值校验要求纯 JSON（原型必须是 `Object.prototype`/null，不允许 `-0`）。类实例只留自有可枚举属性、Vec3→`{x,y,z}`、Date→ISO、Map/Set 展开、循环→`'[circular]'`、NaN/±Inf→null。
-- `logLine(...)`：独立落盘（无实例也能用），前缀 `[dsh_minecraft_bot HH:MM:SS]`，写 `DEFAULTS.logFile`（默认 `$DSH_HOME/dsh_minecraft_bot/logs/minecraft-bot.log`，`MC_LOG` 可覆盖；**不写包目录**）。
+- `logLine(...)`：独立落盘（无实例也能用），前缀 `[dsh-minecraft-bot HH:MM:SS]`，写 `DEFAULTS.logFile`（默认 `$DSH_HOME/dsh-minecraft-bot/logs/minecraft-bot.log`，`MC_LOG` 可覆盖；**不写包目录**）。
 - `libraryInfo()`：报 mineflayer 版本 / testedVersions / minecraft-data 版本，不连服。
 - `sessionFlags(mode)`：离线账户 `haveCredentials/useAccessToken=false`（假 token 做 session join 会 `ForbiddenOperationException`，真炸过）；yggdrasil=true。
 - `wrapYggdrasilServer` / `takeAuthJoinError` / `friendlyAuthError`：yggdrasil 库新旧回调兼容层 + 认证错误转"可执行的人话"（`needUserAction:true`）。
@@ -91,7 +91,7 @@
 | `heartbeat` | ❌ | 距上次唤醒 ≥ `heartbeatSec`(300) 且在线 | `【心跳｜已挂机 Ns】` |
 
 - 同话题延续：唤醒后 `topicWindowSec`(120s) 内的发言**直接算 mention**。命中进 `pending` 攒 `observeWindowMs`(2s) 合并 → `#flush` 过 `maxWakePerMinute`(6) 限流 → 一条 `【MC 看门狗｜标签】` 正文注入。另有 `followUpAfterSec`(45)：唤醒后 45s 无下文补提醒一次。
-- **`#inject`（唯一注入口）**：① gate（非 MC 模式只记账 drop）；② **先 `sess.interruptWait(kind)`**；③ 首选 `agent.steer(userMessage(...))`（`source:{kind:'plugin:dsh_minecraft_bot',form:'notice'}`——v4 规范值，宿主渲染成折叠一行；空闲时起一轮、运行中下一步插话）；④ 兜底 `sessionController.prompt({mode:'steer'}, promptSignal)`。**绝不用** `followup`/queue 类"冒充用户发言"的通道。
+- **`#inject`（唯一注入口）**：① gate（非 MC 模式只记账 drop）；② **先 `sess.interruptWait(kind)`**；③ 首选 `agent.steer(userMessage(...))`（`source:{kind:'plugin:dsh-minecraft-bot',form:'notice'}`——v4 规范值，宿主渲染成折叠一行；空闲时起一轮、运行中下一步插话）；④ 兜底 `sessionController.prompt({mode:'steer'}, promptSignal)`。**绝不用** `followup`/queue 类"冒充用户发言"的通道。
 - 留档 `this.log`（内存，上限 200，`#record` 是唯一写入点）—— 与 `sess.events` 分开，双写曾是 bug。
 
 ## 4. `src/memory.mjs` —— MemoryStore（记忆树）
@@ -120,10 +120,10 @@
 
 ## 7. `src/user-message.mjs` —— 插件提示行构造
 
-- `userMessage(input)`：宿主 `@deepseek-ai/dsh-llm` 的 `createUserMessage` 优先；解析不到/异常 → `builtinUserMessage`（自带等价实现：`{role:'user', content, source:{kind:'plugin:dsh_minecraft_bot'}, id}`）。
+- `userMessage(input)`：宿主 `@deepseek-ai/dsh-llm` 的 `createUserMessage` 优先；解析不到/异常 → `builtinUserMessage`（自带等价实现：`{role:'user', content, source:{kind:'plugin:dsh-minecraft-bot'}, id}`）。
 - `messageFactoryKind()`：诊断 `'host'|'builtin'`。
 - ⚠️ 存在理由：0.1.4 时该包漏进依赖声明 → 别人 npm 装出来"工具都在、提示词全无"。**依赖声明不能少**，兜底只是保险。
-- 🔴 `source.kind` 必须是 **v4 规范值 `plugin:dsh_minecraft_bot`**（v4 会话格式拒绝裸露的 `'plugin'`；宿主对 source 原样透传）——2026-10-04 按 PR #2（@swan3146）的真机实验 + 宿主 `dsh-session-format-v3-to-v4` 源码核实。
+- 🔴 `source.kind` 必须是 **v4 规范值 `plugin:dsh-minecraft-bot`**（v4 会话格式拒绝裸露的 `'plugin'`；宿主对 source 原样透传）——2026-10-04 按 PR #2（@swan3146）的真机实验 + 宿主 `dsh-session-format-v3-to-v4` 源码核实。
 
 ## 8. `src/config.mjs` —— 配置 + preset 规划
 
@@ -132,7 +132,7 @@
 | 键 | 默认 | 含义 |
 | --- | --- | --- |
 | `commandWhitelist` | 22 个指令名 | `mc_command` 放行；支持精确名 / `/正则/flags` / `"*"` |
-| `mcModePresets` | `['minecraft','minecraft-plus','dsh_minecraft_bot']` | "MC 类模式"判据（含 MC+；`dsh_minecraft_bot` 为历史名单项） |
+| `mcModePresets` | `['minecraft','minecraft-plus','dsh-minecraft-bot']` | "MC 类模式"判据（含 MC+；`dsh-minecraft-bot` 为历史名单项） |
 | `mcPlusPresets` | `['minecraft-plus']` | 其中哪些是 **MC+ 变体**（开放标准模式全部工具；须同时 ∈ mcModePresets） |
 | `mcMode.allowOtherTools` | `[]` | MC 模式白名单**额外**放行（只能收窄，不能凭空加；MC+ 不适用） |
 | `mcMode.hideAdminTools` | `true` | 隐藏 `mc_admin_*`（仅 MC 模式；MC+ 可见；另有 guard 硬拒） |
@@ -153,11 +153,11 @@
 - `PluginConfig`：`load`（坏配置不崩、记 `lastError` 按默认跑；**顺带跑 `migrate()`**）、`set` 只认 `TOP_KEYS`（= DEFAULT_CONFIG 键）且过 `validate`、`values()` 深合并（数组整体覆盖）；语义 getter（`mcModePresets/mcPlusPresets/expressWebEnabled/expressWebBase/expressDesktopEnabled/expressDesktopPort/commandAllowed/isMcModePreset/isMcPlusPreset`…）每次现读 ⇒ **改完热生效**。
 - `migrate()`：文件分享键逐档搬（都**删旧键**、只在真改动时落盘）——① 老 `expressMode: 'off'|'online'`（曾含 `'local'`）→ `expressWebEnabled`（`online`→`true`，其余→`false`）；② 2026-10-07 拆键：`expressEnabled`→`expressWebEnabled`、`expressBase`→`expressWebBase`。
 - `legacyPromptSwitches()`：从**文件原值**里取旧版全局存过的三个提示词开关（只取显式设过且类型合法的）—— 只作工作区建档时的一次性 seed 来源（消费方 index.js → `wsconfig.migrate`）。
-- `resolveStateDir`：`MCBOT_STATE_DIR` → `MCBOT_DIR`+whaleDir → `$DSH_HOME/dsh_minecraft_bot` → `~/.dsh/dsh_minecraft_bot`。
+- `resolveStateDir`：`MCBOT_STATE_DIR` → `MCBOT_DIR`+whaleDir → `$DSH_HOME/dsh-minecraft-bot` → `~/.dsh/dsh-minecraft-bot`。
 
 ### preset 规划（纯函数；**遗留** —— 只服务旧宿主的目录式自举；0.2.0-rc.2+ 由包内 `presets/*.patch.yml` 声明，见 architecture §8）
 
-- `PRESET_ID_RE=/^[a-z0-9][a-z0-9-]*$/`（与宿主同名规则；下划线非法 ⇒ 目标 id 不能叫 dsh_minecraft_bot）。
+- `PRESET_ID_RE=/^[a-z0-9][a-z0-9-]*$/`（与宿主同名规则；目标 id 必须是 `minecraft`/`minecraft-plus` 这种 preset id，**不是**插件包名 `dsh-minecraft-bot`）。
 - `MC_PRESET_SPEC=7`：规格版本，**改动 = 下次启动重建自建 preset**；`planPresetAction` 判定序：不存在→`create`；非本插件建的→只在简介是复制残留时 `meta` 否则 `leave`；无 compositionHash→只敢 `meta/leave`；spec 变→`rebuild`；组成被用户改过（hash 不符）→`leave`；官方源变了（源 hash 变）→`rebuild`；显示文本不对→`meta`。
 - `pickPresetTarget`（取 `mcModePresets` 里第一个合法的）/ `PREFERRED_PRESET_SOURCES=['minimal','standard','ptc']` / `pickPresetSource` / `isCopiedPresetDescription`。
 - `PERSONA_TEXT_KEYS=['prefix','text']` + `personaTextKeyOf`：跨 DSH 版本探测 persona 键名。
@@ -165,7 +165,7 @@
 
 ## 9. `src/accounts.mjs` —— 账户与凭据
 
-- **存储分离**：元数据 `$DSH_HOME/dsh_minecraft_bot/accounts.json`；凭据（password/token/clientToken）**只进宿主凭据服务**（`ctx.credentials`，key=`minecraft-bot/<innerID>` → `$DSH_HOME/.credentials.yaml` owner-only）。凭据服务不可用 → **直接抛错拒绝，绝不降级写明文**（MC agent 手里有 read 工具）。
+- **存储分离**：元数据 `$DSH_HOME/dsh-minecraft-bot/accounts.json`；凭据（password/token/clientToken）**只进宿主凭据服务**（`ctx.credentials`，key=`minecraft-bot/<innerID>` → `$DSH_HOME/.credentials.yaml` owner-only）。凭据服务不可用 → **直接抛错拒绝，绝不降级写明文**（MC agent 手里有 read 工具）。
 - 类型：`offline` / `yggdrasil`（第三方皮肤站，authlib-injector 风格）/ microsoft（`add` 抛"暂不支持"）。
 - 工具函数：`offlineUuid`（复刻 Java `UUID.nameUUIDFromBytes("OfflinePlayer:<name>")`：md5+v3+variant）、`dashUuid`、`normalizeServerUrl`、`parseAuthlibCard`（解析 `authlib-injector:yggdrasil-server:<urlencoded>` 卡片/裸网址，raw 与 decode 各试一次）。
 - `AccountStore`：`load`（坏库降级空库记 `loadError`）/`save`/`ensureDefaults`（`seeded` 标记**只种一次**：预置 LittleSkin 认证服 + 默认离线账户 `DeepSeek`，可删且不长回）/`view`（**绝不含密码/token**）/`add/update/remove`（remove 连带删凭据并让渡默认）/`search`/`resolve`。
@@ -205,7 +205,7 @@
 
 ## 13b. `src/serverhistory.mjs` —— 「连接到MC」的服务器地址历史（全局）
 
-- 落盘 **`<状态目录>/servers.json`**（`$DSH_HOME/dsh_minecraft_bot/`）——**全局**，不按工作区；形态 `{version:1, recent:[addr…]}`。
+- 落盘 **`<状态目录>/servers.json`**（`$DSH_HOME/dsh-minecraft-bot/`）——**全局**，不按工作区；形态 `{version:1, recent:[addr…]}`。
 - `ServerHistory({dir})`：`list()` / `record(addr)`（**去重 + 最近优先 + 封顶 `MAX_SERVERS=20`**）/ `remove(addr)`；读宽容（坏文件按空跑）、写失败只记 `lastError`。
 - **只存地址字符串**（不存账户/凭据）。**只有手动点「连接」才 `record`**；局域网直连不记（调用方保证）。
 
@@ -249,7 +249,7 @@
 
 > 用户 2026-10-03 定：RULES.md / AGENTS.md（老名）/ config.json 对 MC 模式 AI **只读**。统一收编前身的散落判定：`agentsmd.mjs:isAgentsMdPath`（工具参数 JSON 全文匹配，已删）、`memory.mjs` 的根级文件名封锁。
 
-- `PROTECTED_FILES / isProtectedName`（根级、大小写不敏感）；`isProtectedPathArg(raw)`（guard 用：裸名 或 含 `.minecraft-bot`/`dsh_minecraft_bot` 段的路径；嵌套记忆文件如 `_global/config.json` 不算）。
+- `PROTECTED_FILES / isProtectedName`（根级、大小写不敏感）；`isProtectedPathArg(raw)`（guard 用：裸名 或 含 `.minecraft-bot`/`dsh-minecraft-bot` 段的路径；嵌套记忆文件如 `_global/config.json` 不算）。
 - `WRITE_FILE_TOOLS=/^(write|edit)$/`、`MEMORY_WRITE_ACTIONS=append/write/delete/put`（**现无消费方**：guard 侧随 `mc_kit_memory` 于 2026-10-07 移除，保留供将来写类工具复用）；`rejectionText()` / `protectedWriteError(rel)` 统一文案。
 - `CREDENTIAL_PATH_RE`（`\.credentials`/`credentials.yaml`/`.dsh`）与 `SECRETS_DIR_RE`（`secrets/`）：凭据相关路径判定，**guard 与 `mc_kit_fs`（src/fsops.mjs）共用一份**（2026-10-08 从 guard 的两个内联正则提取）。
 - guard（index.js）对文件工具用它 + **解析到记忆根后正好是该文件**的二次判定（绝对路径不一定含 `.minecraft-bot` 段也照样判定）；写入路径以 memory.mjs 的 `target.protected` 为兜底。

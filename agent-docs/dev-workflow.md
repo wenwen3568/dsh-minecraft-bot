@@ -4,7 +4,7 @@
 
 ## 0. 本机环境硬约束（先读这条，不然会炸）
 
-本机跑 dsh_minecraft_bot 的 DSH 是 **Electron 桌面安装版**（`D:\Program Files\DeepSeek Harness`），**不是源码 checkout**（2026-09-30 时是 0.2.0-rc.2），所以：
+本机跑 dsh-minecraft-bot 的 DSH 是 **Electron 桌面安装版**（`D:\Program Files\DeepSeek Harness`），**不是源码 checkout**（2026-09-30 时是 0.2.0-rc.2），所以：
 
 | 事实 | 说明 |
 | --- | --- |
@@ -23,13 +23,13 @@
 给这个项目搭任何"跑起来试试"的东西（调试实例、e2e、隔离环境），**必须**与用户日常 DSH 隔离：
 
 - 独立 `DSH_HOME`（`dev.mjs` 用 `.dev/home`）+ 独立的插件状态/记忆目录；
-- **绝不碰** `~/.dsh/profiles/*`、`~/.dsh/dsh_minecraft_bot/*`、用户工作区的 `.minecraft-bot/`；
+- **绝不碰** `~/.dsh/profiles/*`、`~/.dsh/dsh-minecraft-bot/*`、用户工作区的 `.minecraft-bot/`；
 - `DSH_HOME` 要**显式**传给**每一个**子进程（`cmd` 子命令、pnpm、Electron），**不要依赖继承**；
 - 诊断/清理只动自己创建的东西；删软链前先 `lstatSync().isSymbolicLink()` 确认。
 
 **Why（两次真事故）**：
 1. 更早的 e2e 清场步骤把用户刚加的认证服务器删了 → `tools/isolate.mjs` 就是为立这条规矩；
-2. 2026-09-30 `runDsh` 漏传 `DSH_HOME`，一条 `dsh plugin add link:` 把**生产 web profile** 的 dsh_minecraft_bot 从 npm 版换成了本地 link。
+2. 2026-09-30 `runDsh` 漏传 `DSH_HOME`，一条 `dsh plugin add link:` 把**生产 web profile** 的 dsh-minecraft-bot 从 npm 版换成了本地 link。
 
 用户 2026-09-30 在两个方案里明确选了"独立 home + 拷凭据、生产不动"——这就是默认路线。
 
@@ -85,7 +85,7 @@ MC_HOST=127.0.0.1 MC_PORT=25566 MC_USER=CraftBot MC_VERSION=1.21.11 \
 - 子命令：`web`（默认/主用）、`desktop`、`link`、`status`、`stop`；`--watch` 附加：watch `index.js` + `src/` → 400ms 防抖重启实例（改 `client.js` 只提示——浏览器端是 HMR）。
 - 目录/常量：`DEV_HOME=.dev/home`、pidfile `.dev/web-instance.json`、`LINK_SPEC='link:'+仓库路径`、登记端口 39901 起（避开一组 FORBIDDEN 端口）。
 - 首次启动会 `seedDevHome`：从生产 `~/.dsh` **只拷缺失的**凭据/账户/配置进隔离 home（拷完生产不动）；`ensureRepoDeps` 会补 `npm install` 缺的 mineflayer。
-- `link` 校验是**双条件**：profile `dependencies.dsh_minecraft_bot === link:E:/Works/minecraft-bot` **且** `node_modules/dsh_minecraft_bot` realpath 指回仓库；Windows 上重装前要先摘旧软链（EPERM）。
+- `link` 校验是**双条件**：profile `dependencies.dsh-minecraft-bot === link:E:/Works/minecraft-bot` **且** `node_modules/dsh-minecraft-bot` realpath 指回仓库；Windows 上重装前要先摘旧软链（EPERM）。
 - 运行时分两套（`webCliRuntime()` / `requireDesktopInstall()`）：`desktop` 用 `spawn(exe, ['--expose-internals', hostCli, ...])` 绕开 .cmd 引号问题；`npm` 用 `spawn(process.execPath, [<npm 全局 dsh>/lib/bin.js, ...])`。`childEnv` 硬性带上 `ELECTRON_RUN_AS_NODE:'1'` + `DSH_HOME=DEV_HOME`（漏了写生产 home，见事故 ②）。记忆根**不再重定向**——跟会话工作区走，请用一个**专门的调试工作区**（2026-10-08 删掉旧的 `.dev/home/memory` 隔离）。
 - `desktop` 子命令注意：首次没有 `profiles/desktop/package.json` 时**要先让桌面应用自己建**（脚本会启动 GUI 轮询 90×2s）；`desktopAppRunning()` 用 PowerShell 查进程命令行、判据是"不含 `--expose-internals`"（因为 CLI/web 实例也叫同名 exe）。
 - `status`/`stop` 只认 pidfile 里的 pid，绝不广谱杀进程。
@@ -106,7 +106,7 @@ MC_HOST=127.0.0.1 MC_PORT=25566 MC_USER=CraftBot MC_VERSION=1.21.11 \
 
 ## 6. 调试技巧
 
-- **日志**：插件日志 `$DSH_HOME/dsh_minecraft_bot/logs/minecraft-bot.log`（`MC_LOG` 可覆盖；启动时同时进宿主 logger）。自检日志 `logs/selfcheck.log`。
+- **日志**：插件日志 `$DSH_HOME/dsh-minecraft-bot/logs/minecraft-bot.log`（`MC_LOG` 可覆盖；启动时同时进宿主 logger）。自检日志 `logs/selfcheck.log`。
 - **会话内诊断**：`mc_debug_diag`（物理/控制位/收包/事件队列 + `promptInjection` 投递状态；需开启调试开关）；`mc_watch {action:"log"}` 看看门狗留档；`GET /api/mc/mode?sessionId=` 有注入诊断。
 - **真机验收文化**：本项目修 bug 讲究"真机复现 → 修 → 真机验收"（CHANGELOG 每条修复都带现象/根因/修法/验收）。能起本地 MC 服务端就起，别只靠自检。
 - **别信"状态在撒谎"**：历史多次出现"界面/AI/工具三处一起撒谎"（断线后仍显示在游戏中、幽灵在线）。改状态相关代码时，同步核对：`McBot.online`、`McSession.modeView()`、`/api/mc/status`、client 状态条、`mc_events`/看门狗——五处要一致。

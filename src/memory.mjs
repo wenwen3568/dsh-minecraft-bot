@@ -1,6 +1,6 @@
 // -*- coding: utf-8 -*-
 /**
- * dsh_minecraft_bot / memory.mjs —— 麦块记忆（v3：固定 .minecraft-bot + AI 维护的 README.md 索引）
+ * dsh-minecraft-bot / memory.mjs —— 麦块记忆（v3：固定 .minecraft-bot + AI 维护的 README.md 索引）
  * ============================================================================
  * 用户 2026-09-16 的要求：
  *   · 固定记录在**工作区下的 `.minecraft-bot` 文件夹**；

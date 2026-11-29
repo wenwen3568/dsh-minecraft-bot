@@ -42,7 +42,7 @@ const ISOLATE_START_PORT = Number(process.env.ISOLATE_PORT ?? 39901)
 const ISOLATE_PORT_RANGE = Number(process.env.ISOLATE_PORT_RANGE ?? 20)
 
 /** 生产状态目录（与插件里的 resolveStateDir 同一套规矩：$DSH_HOME → ~/.dsh） */
-const prodStateDir = () => join(String(process.env.DSH_HOME ?? '').trim() || join(homedir(), '.dsh'), 'dsh_minecraft_bot')
+const prodStateDir = () => join(String(process.env.DSH_HOME ?? '').trim() || join(homedir(), '.dsh'), 'dsh-minecraft-bot')
 
 /**
  * 给隔离实例**拷一份**当前状态当底子（这样它有真实的默认账户，但改动只落在副本上）。
@@ -122,8 +122,8 @@ if (cmd === 'start') {
   console.log(`已起隔离实例：pid=${child.pid} port=${port}`)
   console.log('  状态目录（副本）：' + stateDir)
   console.log('  ⚠️ preset 根目录与生产共用 → 已用 MCBOT_NO_PRESET_WRITE=1 禁掉写 preset')
-  console.log(`  日志：dsh_minecraft_bot/logs/isolate-${port}-out.log`)
-  console.log('  等 ~40 秒后跑 `node dsh_minecraft_bot/tools/isolate.mjs status` 看整树是否加载成功')
+  console.log(`  日志：dsh-minecraft-bot/logs/isolate-${port}-out.log`)
+  console.log('  等 ~40 秒后跑 `node dsh-minecraft-bot/tools/isolate.mjs status` 看整树是否加载成功')
   process.exit(0)
 }
 

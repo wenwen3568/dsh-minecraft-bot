@@ -1,6 +1,6 @@
 // -*- coding: utf-8 -*-
 /**
- * dsh_minecraft_bot / movement-helper.mjs —— 参考 Baritone 的移动/寻路辅助工具
+ * dsh-minecraft-bot / movement-helper.mjs —— 参考 Baritone 的移动/寻路辅助工具
  * ============================================================================
  * Baritone (https://github.com/cabaletta/baritone) 是成熟的 Minecraft 寻路模组：
  *   · A* + 二叉堆 + 多系数"尽力而为"路径（COEFFICIENTS = [1.5,2,2.5,3,4,5,10]）；

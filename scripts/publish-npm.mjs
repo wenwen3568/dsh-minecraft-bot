@@ -1,5 +1,5 @@
 /**
- * dsh_minecraft_bot · 本机发布 npm（`npm run publish:npm`）
+ * dsh-minecraft-bot · 本机发布 npm（`npm run publish:npm`）
  * ============================================================================
  * 为什么要有它（用户 2026-09-17）：
  *   · CI 里那步 `npm publish` 已经**删掉**了（token 一失效就红叉，而发布其实早就成功）；
@@ -79,7 +79,7 @@ const capture = (cmd, args, opts = {}) => {
 const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
 const name = pkg.name
 const version = pkg.version
-console.log(`dsh_minecraft_bot · 本机发布 npm${DRY ? '（dry-run：最后一步不会真发）' : ''}`)
+console.log(`dsh-minecraft-bot · 本机发布 npm${DRY ? '（dry-run：最后一步不会真发）' : ''}`)
 console.log(`  包：${name}@${version}｜dist-tag：${DIST_TAG}`)
 
 step(1, '工作树干净？')

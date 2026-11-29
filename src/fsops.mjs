@@ -1,6 +1,6 @@
 // -*- coding: utf-8 -*-
 /**
- * dsh_minecraft_bot / fsops.mjs —— `mc_kit_fs` 的文件系统操作（**纯函数、只吃路径**，便于自检单测）
+ * dsh-minecraft-bot / fsops.mjs —— `mc_kit_fs` 的文件系统操作（**纯函数、只吃路径**，便于自检单测）
  * ============================================================================
  * 用户 2026-10-08 定的语义（见 dev-docs/tools/mc-tools.md / prompt/tool_descriptions.md）：
  *   · action：copy / move / delete / make_dir，**都递归**；

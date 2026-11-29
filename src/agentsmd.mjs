@@ -1,6 +1,6 @@
 // -*- coding: utf-8 -*-
 /**
- * dsh_minecraft_bot / agentsmd.mjs —— 本模式的「行事准则」RULES.md
+ * dsh-minecraft-bot / agentsmd.mjs —— 本模式的「行事准则」RULES.md
  * ============================================================================
  * 用户 2026-09-16 的要求：
  *   · 不再注入工作区的 AGENTS.md，改为注入 **`.minecraft-bot/RULES.md`**（本文件就是它的默认内容）

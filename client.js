@@ -1,5 +1,5 @@
 /**
- * dsh_minecraft_bot —— 浏览器半端（client bundle）
+ * dsh-minecraft-bot —— 浏览器半端（client bundle）
  * ============================================================================
  * 会话标题旁的状态条 + **一个**「强制停止」按钮 + 「MC设置」按钮与其模态框。
  *
@@ -43,7 +43,7 @@
  * ============================================================================
  */
 window.__ModuleLoader__.load({
-  id: 'dsh_minecraft_bot',
+  id: 'dsh-minecraft-bot',
   factory(require) {
     const React = require('react')
 
@@ -632,10 +632,10 @@ select[data-wc-in]{appearance:none;padding-right:22px;
      *
      * 名单（哪些 preset 算 MC 模式，含 MC+）取服务端 **`/api/mc/presets`**（专门给门控用的极小接口，
      * 不需要 sessionId / 工作区 —— `/api/mc/config` 现在要工作区，用它会被拒而静默退回兜底名单）；
-     * 没回来之前先用插件默认值 `['minecraft','minecraft-plus','dsh_minecraft_bot']`（与后端默认一致）。
+     * 没回来之前先用插件默认值 `['minecraft','minecraft-plus','dsh-minecraft-bot']`（与后端默认一致）。
      * 服务端 `/api/mc/mode` 仍保留，供排查与测试用，前端不再依赖它。
      * ================================================================== */
-    const MC_PRESETS_FALLBACK = ['minecraft', 'minecraft-plus', 'dsh_minecraft_bot']
+    const MC_PRESETS_FALLBACK = ['minecraft', 'minecraft-plus', 'dsh-minecraft-bot']
     let mcPresetIds = MC_PRESETS_FALLBACK.slice()
     let mcPresetIdsAsked = false
 
@@ -856,20 +856,20 @@ select[data-wc-in]{appearance:none;padding-right:22px;
     }
 
     /* ==================================================================
-     * 「MC设置」入口③：**插件页 → dsh_minecraft_bot 详情页**头部的按钮（2026-10-04，演示）
+     * 「MC设置」入口③：**插件页 → dsh-minecraft-bot 详情页**头部的按钮（2026-10-04，演示）
      * ----------------------------------------------------------------
      * 插件管理页的 `plugins.detail.actions` 插槽是 **root 作用域**（无会话、无工作区），
      * 所以这里**只渲染一个按钮**、不挂模态框（现有模态框依赖 sessionId / 工作区）。
-     * 自过滤：只认 dsh_minecraft_bot 自己的 bundle 页（`subject.kind==='bundle'` 且包名匹配）；
+     * 自过滤：只认 dsh-minecraft-bot 自己的 bundle 页（`subject.kind==='bundle'` 且包名匹配）；
      * 别的 bundle / row / item 一律返回 null（官方约定：对无关 subject 返回 null）。
      * ⚠️ 当前点击是**空操作** —— 只演示入口位置，后端解耦与面板接入待后续。
      * ================================================================== */
-    const DETAIL_BUNDLE_NAME = 'dsh_minecraft_bot'
+    const DETAIL_BUNDLE_NAME = 'dsh-minecraft-bot'
     /**
-     * 「设置」入口③：**插件页 → dsh_minecraft_bot 详情页**头部的按钮（2026-10-04）。
+     * 「设置」入口③：**插件页 → dsh-minecraft-bot 详情页**头部的按钮（2026-10-04）。
      * 这个插槽是 **root 作用域**（无会话、无工作区），所以它打开的模态框天然走"无工作区"模式：
      * 全局项（账户 / 白名单 / 分享模式）照常，工作区项隐藏或只读。
-     * 自过滤：只认 dsh_minecraft_bot 自己的 bundle 页（`subject.kind==='bundle'` 且包名匹配）；
+     * 自过滤：只认 dsh-minecraft-bot 自己的 bundle 页（`subject.kind==='bundle'` 且包名匹配）；
      * 别的 bundle / row / item 一律返回 null（官方约定：对无关 subject 返回 null）。
      * ⚠️ `useState` 必须在早返回**之前**调用（hooks 规则）。
      */
@@ -1626,7 +1626,7 @@ select[data-wc-in]{appearance:none;padding-right:22px;
           versionPrompt
             ? React.createElement('details', { 'data-wc-verprompt': '' },
               React.createElement('summary', {},
-                `本版本内置提示（随插件版本更新，不可编辑）：dsh_minecraft_bot v${versionPrompt.version}`),
+                `本版本内置提示（随插件版本更新，不可编辑）：dsh-minecraft-bot v${versionPrompt.version}`),
               React.createElement('pre', {}, String(versionPrompt.text ?? '')))
             : null,
           // 三个开关只在**有工作区**时出现（它们的值按工作区存）
@@ -2838,21 +2838,21 @@ select[data-wc-in]{appearance:none;padding-right:22px;
       apply(ctx) {
         clientCtx = ctx
         const style = document.createElement('style')
-        style.setAttribute('data-plugin-css', 'dsh_minecraft_bot')
+        style.setAttribute('data-plugin-css', 'dsh-minecraft-bot')
         style.textContent = CSS
         document.head.appendChild(style)
-        ctx.effect(() => () => { style.remove() }, 'dsh_minecraft_bot: status bar styles')
+        ctx.effect(() => () => { style.remove() }, 'dsh-minecraft-bot: status bar styles')
 
         // list/session 插槽：增量安全，不覆盖官方 header
         ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register(
-          { name: 'conversation.session.header.actions', id: 'dsh_minecraft_bot-status', order: 50 },
+          { name: 'conversation.session.header.actions', id: 'dsh-minecraft-bot-status', order: 50 },
           McStatusBar,
         ))
 
         // 「连接到MC」入口①：标题条（order 40 → 落在「设置」45 的**左边**）。
         // 门控同「设置」（MC 模式）；**在游戏中时隐藏**（见 McConnectEntry）。
         ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register(
-          { name: 'conversation.session.header.actions', id: 'dsh_minecraft_bot-mc-connect', order: 40 },
+          { name: 'conversation.session.header.actions', id: 'dsh-minecraft-bot-mc-connect', order: 40 },
           McConnectEntry,
         ))
 
@@ -2860,7 +2860,7 @@ select[data-wc-in]{appearance:none;padding-right:22px;
         // 判据 = 会话记录的 agent preset ∈ mcModePresets（本地判定，见 useMcSettingsGate）。
         // order 45 < 50 → 落在状态条**左边**（官方预设标签 -10 更左）。
         ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register(
-          { name: 'conversation.session.header.actions', id: 'dsh_minecraft_bot-mc-settings', order: 45 },
+          { name: 'conversation.session.header.actions', id: 'dsh-minecraft-bot-mc-settings', order: 45 },
           McSettingsEntry,
         ))
 
@@ -2869,21 +2869,21 @@ select[data-wc-in]{appearance:none;padding-right:22px;
         // 借这个插槽拿一个可靠的挂载时机：hero 与 composer 都渲染它，配合 blank 门控
         // 就只在**新会话页**挂载。与入口①按 blank 互斥，所以页面上任何时候只有一套入口。
         ctx.slots.inject('conversation.input.right', () => ctx.slots.register(
-          { name: 'conversation.input.right', id: 'dsh_minecraft_bot-mc-settings-hero', order: 20 },
+          { name: 'conversation.input.right', id: 'dsh-minecraft-bot-mc-settings-hero', order: 20 },
           McSettingsDockEntry,
         ))
 
-        // 「MC设置」入口③：**插件页 → dsh_minecraft_bot 详情页**头部按钮（演示，暂无功能）。
-        // root 作用域、无会话 —— 组件自己按 subject 过滤，只认 dsh_minecraft_bot 的 bundle 页。
+        // 「MC设置」入口③：**插件页 → dsh-minecraft-bot 详情页**头部按钮（演示，暂无功能）。
+        // root 作用域、无会话 —— 组件自己按 subject 过滤，只认 dsh-minecraft-bot 的 bundle 页。
         ctx.slots.inject('plugins.detail.actions', () => ctx.slots.register(
-          { name: 'plugins.detail.actions', id: 'dsh_minecraft_bot-mc-settings-detail', order: 20 },
+          { name: 'plugins.detail.actions', id: 'dsh-minecraft-bot-mc-settings-detail', order: 20 },
           McSettingsDetailEntry,
         ))
 
         // 「创建MC+分支」：挂在原生「分支」旁边的消息操作行（session 作用域）。
         // 门控 = 本地 preset ∈ {standard, minecraft}（见 usePlusBranchGate）。
         ctx.slots.inject('conversation.chat.assistant-actions', () => ctx.slots.register(
-          { name: 'conversation.chat.assistant-actions', id: 'dsh_minecraft_bot-plus-branch', order: 10 },
+          { name: 'conversation.chat.assistant-actions', id: 'dsh-minecraft-bot-plus-branch', order: 10 },
           McPlusBranchAction,
         ))
 

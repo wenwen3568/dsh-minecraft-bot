@@ -69,17 +69,17 @@
 >
 > 无论你从何种方式安装本插件，安装完成后，为保证所有功能正常，务必完全重启DSH实例。
 
-对你的 AI 说：`帮我安装插件 npm:dsh_minecraft_bot@^0.2.0-beta.5`
+对你的 AI 说：`帮我安装插件 npm:dsh-minecraft-bot@^0.2.0-beta.5`
 
 ### DSH 插件管理
 
-在 DSH 主界面找到“插件”，点击打开插件页面，点击“添加插件”按钮，在输入框中输入 `dsh_minecraft_bot@^0.2.0-beta.5`，点击安装。
+在 DSH 主界面找到“插件”，点击打开插件页面，点击“添加插件”按钮，在输入框中输入 `dsh-minecraft-bot@^0.2.0-beta.5`，点击安装。
 
 ### 手动安装
 
-本插件的 github 地址为 https://github.com/wenwen3568/dsh-minecraft-bot ，npm 包名为 `dsh_minecraft_bot`。
+本插件的 github 地址为 https://github.com/wenwen3568/dsh-minecraft-bot ，npm 包名为 `dsh-minecraft-bot`。
 
-> 注意：包名用**下划线**、仓库名用**连字符**，这是 npm 与 GitHub 各自的命名习惯，不是笔误。
+> 注意：npm 包名与 GitHub 仓库名现在**都是连字符** `dsh-minecraft-bot`；老版本用的 `dsh_minecraft_bot` 只是历史包名。
 
 > 此处 profile 以 web 为例。DSH Desktop 的 profile 为 desktop，如果你使用了自己定义的 profile，情况有所不同。
 
@@ -92,7 +92,7 @@ dsh plugin --profile web add github:wenwen3568/dsh-minecraft-bot
 从 npm 安装（**发布后可用**）：
 
 ```bash
-dsh plugin --profile web add dsh_minecraft_bot@^0.2.0-beta.5
+dsh plugin --profile web add dsh-minecraft-bot@^0.2.0-beta.5
 ```
 
 别忘了重启DSH。
@@ -185,10 +185,10 @@ dsh plugin --profile web add mineflayer-pathfinder mineflayer-tool \
 
 | 东西               | 位置                                                                                                          |
 | ------------------ | ------------------------------------------------------------------------------------------------------------- |
-| 全局配置           | `$DSH_HOME/dsh_minecraft_bot/config.json`                                                                           |
-| 账户元数据         | `$DSH_HOME/dsh_minecraft_bot/accounts.json`                                                                         |
-| 插件日志           | `$DSH_HOME/dsh_minecraft_bot/logs/minecraft-bot.log`（可用 `MC_LOG` 覆盖）                                            |
-| 会话锁（连服期间） | `$DSH_HOME/dsh_minecraft_bot/.instance.<会话>.json`                                                                 |
+| 全局配置           | `$DSH_HOME/dsh-minecraft-bot/config.json`                                                                           |
+| 账户元数据         | `$DSH_HOME/dsh-minecraft-bot/accounts.json`                                                                         |
+| 插件日志           | `$DSH_HOME/dsh-minecraft-bot/logs/minecraft-bot.log`（可用 `MC_LOG` 覆盖）                                            |
+| 会话锁（连服期间） | `$DSH_HOME/dsh-minecraft-bot/.instance.<会话>.json`                                                                 |
 | 记忆 / 提示词      | **`<会话工作区>/.minecraft-bot/`**：`README.md`（AI 维护的总索引）+ `RULES.md`（行事准则）+ 任意文档/图片等文件 |
 | 按工作区的配置     | `<会话工作区>/.minecraft-bot/config.json`（提示词三个开关 + 版本标记；对 MC模式 AI **只读**，MC+ 按宿主默认）   |
 | 分享               | `<会话工作区>/.minecraft-bot/.express/`                                                                         |
@@ -213,7 +213,7 @@ DSH_ROOT=/path/to/deepseek-harness node tools/isolate.mjs start
 
 CI 跑的就是这两条（`.github/workflows/ci.yml`）：**ubuntu（Node 22 / 24）+ windows（Node 22）**；
 另有一个「打包产物」job，`npm pack` 之后核对 tarball 里该有的文件都在、且没混进 `node_modules` / 日志 / 账户，
-再跑一遍 **干净环境回归**（pack → 独立目录 `npm install` → `import('dsh_minecraft_bot')` 必须成功 ——
+再跑一遍 **干净环境回归**（pack → 独立目录 `npm install` → `import('dsh-minecraft-bot')` 必须成功 ——
 本机 link 安装永远测不出「宿主包解析不到」，只有干净安装复现得了用户环境，见 issue #5）。
 
 发布走 tag（`.github/workflows/release.yml`）：`git tag v0.1.7 && git push origin v0.1.7` →
@@ -343,16 +343,16 @@ players through tool calls to build, survive and finish tasks.
 >
 > However you install the plugin, fully restart the DSH instance afterwards so every feature works.
 
-Tell your agent: *"install the plugin `npm:dsh_minecraft_bot@^0.2.0-beta.5`"*
+Tell your agent: *"install the plugin `npm:dsh-minecraft-bot@^0.2.0-beta.5`"*
 
 ### DSH plugin manager
 
-Open **Plugins** from the DSH main UI, click **Add plugin**, enter `dsh_minecraft_bot@^0.2.0-beta.5`, and
+Open **Plugins** from the DSH main UI, click **Add plugin**, enter `dsh-minecraft-bot@^0.2.0-beta.5`, and
 install.
 
 ### Manual install
 
-The GitHub repo is https://github.com/wenwen3568/dsh-minecraft-bot ; the npm package name is `dsh_minecraft_bot`.
+The GitHub repo is https://github.com/wenwen3568/dsh-minecraft-bot ; the npm package name is `dsh-minecraft-bot`.
 The package name uses an **underscore** while the repo name uses **hyphens** — that is the npm/GitHub
 convention, not a typo.
 
@@ -367,7 +367,7 @@ dsh plugin --profile web add github:wenwen3568/dsh-minecraft-bot
 Install from npm (**once published**):
 
 ```bash
-dsh plugin --profile web add dsh_minecraft_bot@^0.2.0-beta.5
+dsh plugin --profile web add dsh-minecraft-bot@^0.2.0-beta.5
 ```
 
 Don't forget to restart DSH.
@@ -459,10 +459,10 @@ It:  (looks for a furnace → none → crafts one and places it → smelts → h
 
 | What               | Where                                                                                                         |
 | ------------------ | ------------------------------------------------------------------------------------------------------------- |
-| Global config      | `$DSH_HOME/dsh_minecraft_bot/config.json`                                                                           |
-| Account metadata   | `$DSH_HOME/dsh_minecraft_bot/accounts.json`                                                                         |
-| Plugin log         | `$DSH_HOME/dsh_minecraft_bot/logs/minecraft-bot.log` (override with `MC_LOG`)                                         |
-| Session lock (while connected) | `$DSH_HOME/dsh_minecraft_bot/.instance.<session>.json`                                                   |
+| Global config      | `$DSH_HOME/dsh-minecraft-bot/config.json`                                                                           |
+| Account metadata   | `$DSH_HOME/dsh-minecraft-bot/accounts.json`                                                                         |
+| Plugin log         | `$DSH_HOME/dsh-minecraft-bot/logs/minecraft-bot.log` (override with `MC_LOG`)                                         |
+| Session lock (while connected) | `$DSH_HOME/dsh-minecraft-bot/.instance.<session>.json`                                                   |
 | Memory / prompts   | **`<workspace>/.minecraft-bot/`**: `README.md` (the agent's index) + `RULES.md` (conduct) + any docs/images     |
 | Per-workspace settings | `<workspace>/.minecraft-bot/config.json` (prompt toggles + version marker; **read-only** to the MC-mode agent, host default in MC+) |
 | Sharing            | `<workspace>/.minecraft-bot/.express/`                                                                          |
@@ -492,7 +492,7 @@ check of the client bundle.
 CI runs exactly these two (`.github/workflows/ci.yml`): **ubuntu (Node 22 / 24) + windows (Node 22)**;
 a separate "package" job runs `npm pack` and checks the tarball has the files it should and no
 `node_modules` / logs / accounts, then runs the clean-env regression (pack → install in a separate
-directory → `import('dsh_minecraft_bot')` must succeed — a local link install can never catch "host packages
+directory → `import('dsh-minecraft-bot')` must succeed — a local link install can never catch "host packages
 not resolvable"; only a clean install reproduces the user's environment, see issue #5).
 
 Releases go through a tag (`.github/workflows/release.yml`): `git tag v0.1.7 && git push origin v0.1.7`

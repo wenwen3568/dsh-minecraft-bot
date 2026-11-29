@@ -1,4 +1,4 @@
-# dsh_minecraft_bot 扩展点
+# dsh-minecraft-bot 扩展点
 
 **给其他 Agent 用**：想给麦块模式加能力，不必改 `index.js` —— 往这个目录丢一个 `.mjs` 文件即可。
 
@@ -37,7 +37,7 @@ export async function apply(api) {
 | `registry` | `McRegistry`：`peek(id)` / `listSessions()` / `destroy(id)` |
 | `ensureWatchdog(ctx, sess, agent)` | 拿/建看门狗 |
 | `memory` | `MemoryStore`：记忆树增删改查（`list` / `read` / `write` / `append` / `put` / `delete` / `search`），根目录 `.minecraft-bot/` |
-| `logLine(...)` | 写 `dsh_minecraft_bot/logs/minecraft-bot.log`（插件加载期也能用） |
+| `logLine(...)` | 写 `dsh-minecraft-bot/logs/minecraft-bot.log`（插件加载期也能用） |
 | `Watchdog` | 看门狗类（要自己造一个时用） |
 
 ## 规矩
@@ -49,7 +49,7 @@ export async function apply(api) {
    一个卡住的工具会让整轮 turn / 停止按钮 / 插话全部失效。用 `src/core.mjs` 导出的
    `withTimeout` / `raceAbort`。
 3. **不要另开会话**（单脑约束）。要通知当前会话就用看门狗或 `sessionController.prompt`。
-4. 加完跑 `node dsh_minecraft_bot/tools/check-core.mjs` + `node dsh_minecraft_bot/selfcheck.mjs`，
+4. 加完跑 `node dsh-minecraft-bot/tools/check-core.mjs` + `node dsh-minecraft-bot/selfcheck.mjs`，
    再按铁律起隔离实例验整树。
 
 ## 模板

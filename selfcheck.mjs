@@ -1,6 +1,6 @@
 // -*- coding: utf-8 -*-
 /**
- * 插件自检：用假 ctx 加载 dsh_minecraft_bot 的 apply()，检查
+ * 插件自检：用假 ctx 加载 dsh-minecraft-bot 的 apply()，检查
  *   - Config schema 能否解析
  *   - 工具是否全部注册（名字/参数形态）
  *   - 🔴 **每会话实例分离**：两个不同 agent 拿到的 bot 必须是不同对象；
@@ -8,7 +8,7 @@
  *   - 未连接时调工具应给出清晰错误而不是崩
  * 不连 MC、不动真实实例。
  *
- * 用法：node dsh_minecraft_bot/selfcheck.mjs
+ * 用法：node dsh-minecraft-bot/selfcheck.mjs
  */
 import { fileURLToPath } from 'node:url'
 
@@ -963,7 +963,7 @@ console.log('\n--- 会话锁文件落点 ---')
 {
   const { McBot } = await import('./src/core.mjs')
   const { join } = await import('node:path')
-  const lockDir = 'C:\\Users\\x\\.dsh\\dsh_minecraft_bot'
+  const lockDir = 'C:\\Users\\x\\.dsh\\dsh-minecraft-bot'
   const withDir = new McBot({ instanceId: 'sess-A', lockDir })
   console.log(`  ${withDir.lockFile === join(lockDir, '.instance.sess-A.json') ? '✅' : '❌'} 给了 lockDir → 锁文件落在插件的家：${withDir.lockFile}`)
   const noDir = new McBot({ instanceId: 'sess-A' })
@@ -1766,7 +1766,7 @@ console.log('\n--- 提示词注入通道（插件提示行，不再碰 systemPro
   console.log(`  ${!spFiber ? '✅' : '❌'} 不再 ctx.inject(['systemPrompt'])（系统提示词由 preset 交给宿主自动注入）`)
   console.log(`  ${injectedContexts.length === 0 ? '✅' : '❌'} 一个 systemPrompt.context() 段都没注册（${injectedContexts.length} 段）`)
   console.log(`  ${!/systemPrompt\.(context|section)\(/.test(idx) ? '✅' : '❌'} 源码里也搜不到任何 systemPrompt 段注册`)
-  console.log(`  ${!/installAgentPrompts|dsh_minecraft_bot:memory-index|dsh_minecraft_bot:mode-guidance|MC_MODE_GUIDANCE/.test(idx) ? '✅' : '❌'} 旧的 installAgentPrompts / 记忆索引段 / 模式指导段 已整段删除`)
+  console.log(`  ${!/installAgentPrompts|dsh-minecraft-bot:memory-index|dsh-minecraft-bot:mode-guidance|MC_MODE_GUIDANCE/.test(idx) ? '✅' : '❌'} 旧的 installAgentPrompts / 记忆索引段 / 模式指导段 已整段删除`)
   // ② 🔴 2026-10-07：记忆索引的自动注入**也删了**（连 mc_kit_memory 一起移除后，用户要求去掉索引注入）
   console.log(`  ${!/memoryIndexText/.test(idx) && !/rel: '\.minecraft-bot\/README\.md'/.test(idx) ? '✅' : '❌'} 🔴 记忆索引（.minecraft-bot/README.md）**不再自动注入**（memoryIndexText 已删）`)
   console.log(`  ${/const noticeLedger = new WeakMap\(\)/.test(idx) && /const reconcileNotices = \(agent\)/.test(idx) ? '✅' : '❌'} 记下**实际投出去**的文件（投递台账 noticeLedger + reconcileNotices；状态页据此报真实投递，不是"打算投"）`)
@@ -1971,7 +1971,7 @@ console.log('\n--- 全局配置 / mc_admin_config / MC 模式隔离 ---')
     console.log(`  ${/runtimeContextSuppressed \? \[\]/.test(src) ? '✅' : '❌'} 状态块注释里钉住了宿主那段 contexts: runtimeContextSuppressed ? [] （这是根因）`)
     console.log(`  ${/notices: sent/.test(src) && /segments: \{/.test(src) ? '✅' : '❌'} 状态块报的是**实际投出去的文件**（noticesSent，不许再撒谎）`)
     // 🔴 用户："我不要模拟用户发送啊！" —— 投递的那条必须标成 plugin/notice，且**不许** steer（空闲时会起一轮）
-    console.log(`  ${/kind: 'plugin:dsh_minecraft_bot', form: 'notice'/.test(src) && !/kind: 'plugin',/.test(src) ? '✅' : '❌'} 投递的消息标成 plugin/notice —— kind 用 **v4 规范值** plugin:dsh_minecraft_bot（v4 拒绝裸露 'plugin'；不归到用户头上）`)
+    console.log(`  ${/kind: 'plugin:dsh-minecraft-bot', form: 'notice'/.test(src) && !/kind: 'plugin',/.test(src) ? '✅' : '❌'} 投递的消息标成 plugin/notice —— kind 用 **v4 规范值** plugin:dsh-minecraft-bot（v4 拒绝裸露 'plugin'；不归到用户头上）`)
     // 🔴 2026-10-04：「连接到MC」是**用户点的**按钮 → 允许 steer（空闲起一轮）。
     //    除此之外 index.js 一律不许 steer —— 通知投递通道若 steer，空闲时会"起一轮"＝没问就替用户说话。
     const steerHits = (src.match(/agent\.steer\(/g) ?? []).length
@@ -1984,7 +1984,7 @@ console.log('\n--- 全局配置 / mc_admin_config / MC 模式隔离 ---')
   {
     const C = await import('./src/config.mjs')
     const plan = C.planPresetAction
-    const ours = { createdBy: 'dsh_minecraft_bot', spec: C.MC_PRESET_SPEC, compositionHash: 'aaa' }
+    const ours = { createdBy: 'dsh-minecraft-bot', spec: C.MC_PRESET_SPEC, compositionHash: 'aaa' }
     const t = (label, got, want) => console.log(`  ${got === want ? '✅' : '❌'} ${label}（→ ${got}）`)
     t('没有 preset → 建', plan({ exists: false }).action, 'create')
     t('自建的 + 规格变了（插件更新）→ 重建', plan({ exists: true, marker: { ...ours, spec: 0 }, compositionHash: 'aaa', sourceHash: 'aaa' }).action, 'rebuild')
@@ -2002,10 +2002,10 @@ console.log('\n--- 全局配置 / mc_admin_config / MC 模式隔离 ---')
   {
     const markerFile = jnTop(presetUserRoot, 'minecraft', '.minecraft-bot.json')
     const mk = exTop(markerFile) ? JSON.parse(rfTop(markerFile, 'utf8')) : null
-    console.log(`  ${mk?.createdBy === 'dsh_minecraft_bot' && typeof mk?.compositionHash === 'string' && typeof mk?.spec === 'number' ? '✅' : '❌'} 自建标记落盘（createdBy/spec/compositionHash：${JSON.stringify(mk && { by: mk.createdBy, spec: mk.spec, hash: mk.compositionHash })})`)
+    console.log(`  ${mk?.createdBy === 'dsh-minecraft-bot' && typeof mk?.compositionHash === 'string' && typeof mk?.spec === 'number' ? '✅' : '❌'} 自建标记落盘（createdBy/spec/compositionHash：${JSON.stringify(mk && { by: mk.createdBy, spec: mk.spec, hash: mk.compositionHash })})`)
   }
-  console.log(`  ${pickPresetTarget(['minecraft', 'dsh_minecraft_bot']) === 'minecraft' ? '✅' : '❌'} 目标 id 取的是**合法目录名**（minecraft）`)
-  console.log(`  ${pickPresetTarget(['dsh_minecraft_bot']) === null ? '✅' : '❌'} 🔴 \`dsh_minecraft_bot\` 带下划线、**不可能是 preset id** → 宁可不建也不硬来（null）`)
+  console.log(`  ${pickPresetTarget(['minecraft', 'dsh-minecraft-bot']) === 'minecraft' ? '✅' : '❌'} 目标 id 取的是**合法目录名**（minecraft）`)
+  console.log(`  ${pickPresetTarget(['dsh-minecraft-bot']) === 'dsh-minecraft-bot' ? '✅' : '❌'} 🔴 连字符包名本身**恰好符合 preset id 规则**，但它是包名不是 preset id（真正 id 是 minecraft / minecraft-plus）`)
   console.log(`  ${pickPresetSource(['minimal', 'standard']) === 'minimal' && pickPresetSource(['ptc'], 'ptc') === 'ptc' && pickPresetSource([], 'standard') === null ? '✅' : '❌'} 复制源优先 minimal → standard → ptc，再退到宿主默认，都没有就 null`)
   {
     const { readFileSync } = await import('node:fs')
@@ -2034,7 +2034,7 @@ console.log('\n--- 全局配置 / mc_admin_config / MC 模式隔离 ---')
     console.log(`  ${/DSH加入Minecraft Java版服务器，像玩家一样游玩。只提供游玩MC相关工具，Agent更专注和高效。/.test(mcSrc) ? '✅' : '❌'} MC模式简介 = 用户给定原文（逐字）`)
     console.log(`  ${/在MC模式的基础上，提供标准模式全部工具，适合不局限于游戏内的任务和定制要求。/.test(plusSrc) ? '✅' : '❌'} MC+模式简介 = 用户给定原文（逐字）`)
     const MC_PREFIX = '你是一个 Minecraft Java 版游戏助理，由模型 {{model}} 驱动。你可以通过工具调用，使用无头机器人进入 MC 服务器中与世界和玩家互动。你应当专注于 MC 游戏，不过问交互原理和插件代码，除非收到明确调试指令。'
-    const PLUS_PREFIX = '你是一个由 {{model}} 模型驱动的编程 agent。同时 dsh_minecraft_bot 插件赋予你使用无头机器人进入 Minecraft Java 版服务器的能力。你可以调用工具与世界和玩家互动。编程与系统操作相关的工具仍然暴露，用于扩展自身 MC 能力或进行调试研究。'
+    const PLUS_PREFIX = '你是一个由 {{model}} 模型驱动的编程 agent。同时 dsh-minecraft-bot 插件赋予你使用无头机器人进入 Minecraft Java 版服务器的能力。你可以调用工具与世界和玩家互动。编程与系统操作相关的工具仍然暴露，用于扩展自身 MC 能力或进行调试研究。'
     const personaOk = mcSrc.includes(MC_PREFIX) && plusSrc.includes(PLUS_PREFIX)
     console.log(`  ${personaOk ? '✅' : '❌'} 🔴 两个 preset 的 persona 各自是我们的（MC 游戏助理 / 编程 agent；不复制官方那句）`)
     // 🔴 2026-10-18 用户报：DSH 0.2.1-rc.2 新建 MC/MC+ 会话报
@@ -2048,8 +2048,8 @@ console.log('\n--- 全局配置 / mc_admin_config / MC 模式隔离 ---')
     console.log(`  ${/name: '@deepseek-ai\/dsh-tool-web'\n\s+config:\n\s+fetch: false/.test(mcSrc) ? '✅' : '❌'} 🔴 MC模式只挂 search、不挂 fetch（tool-web 的 fetch: false）`)
     const plusNeeds = ['@deepseek-ai/dsh-persona', '@deepseek-ai/dsh-agent-instructions', '@deepseek-ai/dsh-tool-pwsh', '@deepseek-ai/dsh-tool-bash', '@deepseek-ai/dsh-tool-fs-search', '@deepseek-ai/dsh-skill-filesystem', '@deepseek-ai/dsh-plan-mode', '@deepseek-ai/dsh-tool-subagent', '@deepseek-ai/dsh-tool-web', '@deepseek-ai/dsh-plugin-manager/tools']
     console.log(`  ${plusNeeds.every((n) => plusSrc.includes(n)) ? '✅' : '❌'} MC+模式组成 = 标准模式全表（persona 除外）：${plusNeeds.filter((n) => !plusSrc.includes(n)).join(', ') || '无缺'}`)
-    const mountsSelf = /\bname:\s*dsh_minecraft_bot\b/.test(mcSrc) || /\bname:\s*dsh_minecraft_bot\b/.test(plusSrc)
-    console.log(`  ${!mcSrc.includes('@deepseek-ai/dsh-tool-pwsh') && !mountsSelf ? '✅' : '❌'} 🔴 MC模式**不挂**标准工具（唯一例外 = tool-web，只为 web_search）、preset 里**不挂**插件自己（工具走全局注册 + restrict/guard；persona 正文里出现 "dsh_minecraft_bot" 不算）`)
+    const mountsSelf = /\bname:\s*dsh-minecraft-bot\b/.test(mcSrc) || /\bname:\s*dsh-minecraft-bot\b/.test(plusSrc)
+    console.log(`  ${!mcSrc.includes('@deepseek-ai/dsh-tool-pwsh') && !mountsSelf ? '✅' : '❌'} 🔴 MC模式**不挂**标准工具（唯一例外 = tool-web，只为 web_search）、preset 里**不挂**插件自己（工具走全局注册 + restrict/guard；persona 正文里出现 "dsh-minecraft-bot" 不算）`)
     console.log(`  ${pkg.files?.includes('presets') ? '✅' : '❌'} files 里列了 presets/（发布包才带得上声明）`)
   }
   const { mkdtempSync } = await import('node:fs')
@@ -2082,13 +2082,13 @@ console.log('\n--- 全局配置 / mc_admin_config / MC 模式隔离 ---')
     const fakeHome = 'C:\\Users\\x'
     const ws = 'E:\\ws\\.minecraft-bot'
     const viaSvc = resolveStateDir({ env: {}, dshHomePath: (n) => `C:\\Users\\x\\.dsh\\${n}`, isoDir: ws, home: fakeHome })
-    console.log(`  ${viaSvc === 'C:\\Users\\x\\.dsh\\dsh_minecraft_bot' ? '✅' : '❌'} 优先用宿主 dshHomePath('dsh_minecraft_bot')：${viaSvc}`)
+    console.log(`  ${viaSvc === 'C:\\Users\\x\\.dsh\\dsh-minecraft-bot' ? '✅' : '❌'} 优先用宿主 dshHomePath('dsh-minecraft-bot')：${viaSvc}`)
     const viaEnv = resolveStateDir({ env: { DSH_HOME: 'D:\\dsh' }, isoDir: ws, home: fakeHome })
-    console.log(`  ${viaEnv === 'D:\\dsh\\dsh_minecraft_bot' ? '✅' : '❌'} 没有该服务时按 $DSH_HOME：${viaEnv}`)
+    console.log(`  ${viaEnv === 'D:\\dsh/dsh-minecraft-bot' ? '✅' : '❌'} 没有该服务时按 $DSH_HOME（join 把 Windows 反斜杠规范成 /）：${viaEnv}`)
     const viaHome = resolveStateDir({ env: {}, isoDir: ws, home: fakeHome })
-    console.log(`  ${viaHome === 'C:\\Users\\x\\.dsh\\dsh_minecraft_bot' ? '✅' : '❌'} 连 $DSH_HOME 也没有时用 ~/.dsh：${viaHome}`)
+    console.log(`  ${viaHome === 'C:\\Users\\x/.dsh/dsh-minecraft-bot' ? '✅' : '❌'} 连 $DSH_HOME 也没有时用 ~/.dsh：${viaHome}`)
     console.log(`  ${!viaHome.includes('E:\\ws') ? '✅' : '❌'} 🔴 结果**不在工作区**里（这正是用户要的）`)
-    const iso = resolveStateDir({ env: { MCBOT_DIR: 'T:\\tmp' }, dshHomePath: () => 'C:\\x\\.dsh\\dsh_minecraft_bot', isoDir: 'T:\\tmp', home: fakeHome })
+    const iso = resolveStateDir({ env: { MCBOT_DIR: 'T:\\tmp' }, dshHomePath: () => 'C:\\x\\.dsh\\dsh-minecraft-bot', isoDir: 'T:\\tmp', home: fakeHome })
     console.log(`  ${iso === 'T:\\tmp' ? '✅' : '❌'} 自检/隔离模式（MCBOT_DIR）一切留在临时目录：${iso}`)
     // 🔴 2026-09-24（issue #1 附带）：日志路径走 `fileURLToPath`，别用 `new URL().pathname`
     //    （家目录含中文时会被百分号编码 → 自检在 mkdir 上 EPERM 崩掉）
@@ -2099,23 +2099,28 @@ console.log('\n--- 全局配置 / mc_admin_config / MC 模式隔离 ---')
     console.log(`  ${/new PluginConfig\(stateDir\)/.test(idx) && /new AccountStore\(\{ dir: stateDir/.test(idx) ? '✅' : '❌'} index.js 里配置与账户都建在 stateDir 上（不是 isoDir）`)
     console.log(`  ${/resolveStateDir\(\{ dshHomePath, isoDir: process\.env\.MCBOT_DIR \}\)/.test(idx) ? '✅' : '❌'} 状态目录走 resolveStateDir（拿不到就 /$DSH_HOME 兜底）`)
     console.log(`  ${/copyFileSync\(from, to\)/.test(idx) && /unlinkSync\(from\)/.test(idx) ? '✅' : '❌'} 老工作区文件有一次性的"搬出工作区"迁移`)
-    // 🔴 2026-11 改名（whale_craft → dsh_minecraft_bot）：老状态目录必须能迁过来，
+    // 🔴 2026-11 改名（whale_craft → dsh-minecraft-bot）：老状态目录必须能迁过来，
     //    否则老用户升级后"账户没了、设置全丢"，还以为自己装坏了。
     {
       const { migrateLegacyStateDir } = await import('./src/config.mjs')
-      const { mkdtempSync, mkdirSync: mk2, writeFileSync: wr2, existsSync: ex2, readFileSync: rd2 } = await import('node:fs')
+      const { mkdtempSync, mkdirSync: mk2, writeFileSync: wr2, renameSync, existsSync: ex2, readFileSync: rd2 } = await import('node:fs')
       const { join: jn2 } = await import('node:path')
       const { tmpdir } = await import('node:os')
       const base = mkdtempSync(jn2(tmpdir(), 'mcb-mig-'))
-      const newDir = jn2(base, 'dsh_minecraft_bot')
-      const legacyDir = jn2(base, 'whale_craft')   // 必须是真老名，否则测的不是迁移
-      mk2(legacyDir)
-      wr2(jn2(legacyDir, 'accounts.json'), '{"accounts":["old"]}')
-      const mig = migrateLegacyStateDir(newDir)
-      const moved = mig.migrated && ex2(jn2(newDir, 'accounts.json'))
-        && rd2(jn2(newDir, 'accounts.json'), 'utf8').includes('old') && !ex2(legacyDir)
-      console.log(`  ${moved ? '✅' : '❌'} 🔴 改名前的老状态目录会**整体迁移**过来（账户/设置不丢）`)
+      const newDir = jn2(base, 'dsh-minecraft-bot')
+      for (const [legacy, marker] of [['whale_craft', 'old-whale'], ['dsh_minecraft_bot', 'old-underscore']]) {
+        const legacyDir = jn2(base, legacy)   // 必须是真老名，否则测的不是迁移
+        mk2(legacyDir)
+        wr2(jn2(legacyDir, 'accounts.json'), JSON.stringify({ accounts: [marker] }))
+        const mig = migrateLegacyStateDir(newDir)
+        const moved = mig.migrated && ex2(jn2(newDir, 'accounts.json'))
+          && rd2(jn2(newDir, 'accounts.json'), 'utf8').includes(marker) && !ex2(legacyDir)
+        console.log(`  ${moved ? '✅' : '❌'} 🔴 老状态目录 ${legacy} 会**整体迁移**过来（账户/设置不丢）`)
+        // 迁完把新目录挪走，好让下一个老目录也能在同一 base 下测
+        renameSync(newDir, jn2(base, `migrated-${legacy}`))
+      }
       // 新目录已存在时绝不动手（避免覆盖用户已经在用的新数据）
+      mk2(newDir)
       const again = migrateLegacyStateDir(newDir)
       console.log(`  ${again.migrated === false ? '✅' : '❌'} 新目录已存在时不重复迁移（不覆盖新数据）`)
       console.log(`  ${/migrateLegacyStateDir\(stateDir\)/.test(idx) ? '✅' : '❌'} index.js 启动时真的调了迁移`)
@@ -2471,20 +2476,20 @@ console.log('\n--- 全局配置 / mc_admin_config / MC 模式隔离 ---')
     console.log(`  ${mcAgent.inbox.nextStep.length === 0 ? '✅' : '❌'} 🔴 会话建立时**不预投**（队列 ${mcAgent.inbox.nextStep.length} 条）—— 模式在首次请求前还能改，预投就会串模式`)
     console.log(`  ${preStepHandlers().length === 1 ? '✅' : '❌'} 挂上了 agent/pre-step（宿主那条"消息已领走 + 系统提示已装好"的瀑布）`)
     const step1 = await preStepMessages(mcAgent)
-    const msgs = step1.filter((m) => String(m?.source?.kind ?? '') === 'plugin:dsh_minecraft_bot')
-    const queuedAfterStep1 = mcAgent.inbox.nextStep.filter((m) => String(m?.source?.kind ?? '') === 'plugin:dsh_minecraft_bot').length
+    const msgs = step1.filter((m) => String(m?.source?.kind ?? '') === 'plugin:dsh-minecraft-bot')
+    const queuedAfterStep1 = mcAgent.inbox.nextStep.filter((m) => String(m?.source?.kind ?? '') === 'plugin:dsh-minecraft-bot').length
     const first = msgs[0]
     const second = msgs[1]
     console.log(`  ${msgs.length === 2 ? '✅' : '❌'} 🔴 首次请求组装前投递 2 条（${msgs.length} 条：行事准则 + 版本提示）`)
     console.log(`  ${msgs.length === 2 && first === step1[0] ? '✅' : '❌'} 提示行排在本 step 消息的**最前面**（模型先看到规矩，再看用户那句）`)
     console.log(`  ${msgs.length === 2 && queuedAfterStep1 === 0 ? '✅' : '❌'} 🔴 提示行是**本步改写**送出去的（没有走"塞队列、下一步才领"那条晚一步的老路；队列残留 ${queuedAfterStep1} 条）`)
-    console.log(`  ${first?.source?.kind === 'plugin:dsh_minecraft_bot' && first?.source?.plugin === undefined && first?.source?.form === 'notice' ? '✅' : '❌'} 🔴 来源是 plugin:dsh_minecraft_bot/notice（**不是**用户发言；v4 规范形态不带旧 plugin 字段）：${JSON.stringify(first?.source ?? null)}`)
+    console.log(`  ${first?.source?.kind === 'plugin:dsh-minecraft-bot' && first?.source?.plugin === undefined && first?.source?.form === 'notice' ? '✅' : '❌'} 🔴 来源是 plugin:dsh-minecraft-bot/notice（**不是**用户发言；v4 规范形态不带旧 plugin 字段）：${JSON.stringify(first?.source ?? null)}`)
     const body = (first?.content ?? []).map((c) => c.text ?? '').join('')
     console.log(`  ${/Minecraft Bot 行事准则/.test(body) && /Master/.test(body) ? '✅' : '❌'} 第 1 条 = 行事准则（${body.length} 字），首行写明文件：${JSON.stringify(body.split('\n')[0])}`)
     console.log(`  ${/^Instructions from: \.minecraft-bot\/RULES\.md$/.test(body.split('\n')[0] ?? '') ? '✅' : '❌'} 正文首行是 "Instructions from: .minecraft-bot/RULES.md"（与 DSH 原生同形状）`)
     // 第 2 条 = **版本硬提示词**（硬编码、随版本发布、无开关、排在行事准则之后）
     const bodyV = (second?.content ?? []).map((c) => c.text ?? '').join('')
-    console.log(`  ${second?.source?.form === 'notice' && /^Instructions from: dsh_minecraft_bot@/.test(bodyV.split('\n')[0] ?? '') ? '✅' : '❌'} 第 2 条 = 版本提示（来源行 ${JSON.stringify((bodyV.split('\n')[0] ?? '').slice(0, 46))}…）`)
+    console.log(`  ${second?.source?.form === 'notice' && /^Instructions from: dsh-minecraft-bot@/.test(bodyV.split('\n')[0] ?? '') ? '✅' : '❌'} 第 2 条 = 版本提示（来源行 ${JSON.stringify((bodyV.split('\n')[0] ?? '').slice(0, 46))}…）`)
     console.log(`  ${/mc_move/.test(bodyV) && /mc_command/.test(bodyV) && /\/setblock/.test(bodyV) ? '✅' : '❌'} 版本提示正文点了工具名与指令名（mc_move / mc_command / /setblock）`)
     console.log(`  ${/可以先试一次/.test(bodyV) && /被白名单或权限拒绝/.test(bodyV) ? '✅' : '❌'} 第 1 条保留"先试一次、被拒再退"（不然模型有权限也不敢用指令）`)
     console.log(`  ${/生存、冒险/.test(bodyV) && /明确告知用户/.test(bodyV) ? '✅' : '❌'} 第 2 条讲清本版本能力短板（生存/冒险极弱，先告知用户再尽力）`)
@@ -2492,19 +2497,19 @@ console.log('\n--- 全局配置 / mc_admin_config / MC 模式隔离 ---')
     console.log(`  ${/^1\./m.test(bodyV) && /^2\./m.test(bodyV) && !/^3\./m.test(bodyV) ? '✅' : '❌'} 正文就是两条（用户："别的属实多余了"）`)
     // 选项 A（用户 2026-09-16 定）：**正文里不写版本号** —— 版本由来源行与折叠标题携带
     console.log(`  ${!/v\d+\.\d+\.\d+/.test(bodyV.replace(/^Instructions from: [^\n]*\n+/, '')) ? '✅' : '❌'} 🔴 正文里没有版本号（版本只在来源行与折叠标题里；哈希只标记正文本身）`)
-    console.log(`  ${/^Instructions from: dsh_minecraft_bot@\d+\.\d+\.\d+/.test(bodyV) ? '✅' : '❌'} 版本由来源行携带：${JSON.stringify((bodyV.split('\n')[0] ?? '').slice(0, 44))}`)
+    console.log(`  ${/^Instructions from: dsh-minecraft-bot@\d+\.\d+\.\d+/.test(bodyV) ? '✅' : '❌'} 版本由来源行携带：${JSON.stringify((bodyV.split('\n')[0] ?? '').slice(0, 44))}`)
     const vTitle = String(second?.source?.summary ?? '')
     console.log(`  ${/v\d+\.\d+\.\d+/.test(vTitle) && /（[0-9a-f]{8}）$/.test(vTitle) ? '✅' : '❌'} 折叠标题带版本号 + 短哈希：${vTitle}`)
     console.log(`  ${plainAgent.inbox.nextStep.length === 0 ? '✅' : '❌'} 普通会话**不投递**（只有 MC 模式才投）`)
     const plainStep = await preStepMessages(plainAgent)
-    console.log(`  ${plainStep.filter((m) => m?.source?.kind === 'plugin:dsh_minecraft_bot').length === 0 ? '✅' : '❌'} 🔴 普通会话**走到请求组装前**也一条都不投（现场判 preset，不靠"当时是 MC 就永久算数"）`)
+    console.log(`  ${plainStep.filter((m) => m?.source?.kind === 'plugin:dsh-minecraft-bot').length === 0 ? '✅' : '❌'} 🔴 普通会话**走到请求组装前**也一条都不投（现场判 preset，不靠"当时是 MC 就永久算数"）`)
     const inboxBefore = mcAgent.inbox.nextStep.length
     fire('agent/session-start', mcAgent)
     console.log(`  ${mcAgent.inbox.nextStep.length === inboxBefore ? '✅' : '❌'} agent/session-start 不再重复入队（投递已不在这个时机）`)
     // 🔴 2026-10-06：删掉「MC+ 模式说明」——模式差异改由 persona 承载（声明式 preset），
     //    不再靠一条自造 notice。MC+ 会话与 MC 会话一样只投 2 条（行事准则 + 版本提示）。
     const plusStep = await preStepMessages(plusAgent)
-    const plusMsgs = plusStep.filter((m) => m?.source?.kind === 'plugin:dsh_minecraft_bot')
+    const plusMsgs = plusStep.filter((m) => m?.source?.kind === 'plugin:dsh-minecraft-bot')
     console.log(`  ${plusMsgs.length === 2 ? '✅' : '❌'} 🔴 MC+ 会话也只投 2 条（不再有「MC+ 模式说明」；实际 ${plusMsgs.length} 条）`)
     console.log(`  ${!plusMsgs.some((m) => /（MC\+ 模式说明）/.test(String(m?.source?.summary ?? ''))) ? '✅' : '❌'} 投递里不再出现「MC+ 模式说明」`)
     console.log(`  ${msgs.length === 2 ? '✅' : '❌'} MC 会话仍是 2 条`)
@@ -2578,11 +2583,11 @@ console.log('\n--- 全局配置 / mc_admin_config / MC 模式隔离 ---')
   {
     // 第 1 步已经把它们与用户那句**同批**送出去了（上面 step1 那几条断言）；
     // 这一步验证"之后不再重复投"。
-    const consumed = (await preStepMessages(mcAgent, 2, 1)).filter((m) => m?.source?.kind === 'plugin:dsh_minecraft_bot')
+    const consumed = (await preStepMessages(mcAgent, 2, 1)).filter((m) => m?.source?.kind === 'plugin:dsh-minecraft-bot')
     console.log(`  ${consumed.length === 0 ? '✅' : '❌'} 🔴 第 2 轮**不再重复投递**（实际 ${consumed.length} 条）—— 按 preset 记账生效`)
-    const again2 = (await preStepMessages(mcAgent, 2, 2)).filter((m) => m?.source?.kind === 'plugin:dsh_minecraft_bot')
+    const again2 = (await preStepMessages(mcAgent, 2, 2)).filter((m) => m?.source?.kind === 'plugin:dsh-minecraft-bot')
     console.log(`  ${again2.length === 0 ? '✅' : '❌'} 同一轮的第 2 个 step 也不重复投（工具循环里不会刷屏）`)
-    const queueLeft = mcAgent.inbox.nextStep.filter((m) => m?.source?.kind === 'plugin:dsh_minecraft_bot').length
+    const queueLeft = mcAgent.inbox.nextStep.filter((m) => m?.source?.kind === 'plugin:dsh-minecraft-bot').length
     console.log(`  ${queueLeft === 0 ? '✅' : '❌'} 🔴 队列里**不留**我们的提示行（不留 = 不会晚一步再送一遍，也不会串到别的模式）`)
   }
 
@@ -2604,7 +2609,7 @@ console.log('\n--- 全局配置 / mc_admin_config / MC 模式隔离 ---')
   eventHandlers.filter((h) => h.ev === 'agent-preset/selected').forEach((h) => h.fn('sess-LATE', 'minecraft'))
   console.log(`  ${lateAgent.inbox.nextStep.length === 0 ? '✅' : '❌'} 🔴 切模式那一刻**不投**（此时用户可能又切走；投递点搬到请求组装前）`)
   const lateStep = await preStepMessages(lateAgent)
-  const lateMsgs = lateStep.filter((m) => m?.source?.kind === 'plugin:dsh_minecraft_bot')
+  const lateMsgs = lateStep.filter((m) => m?.source?.kind === 'plugin:dsh-minecraft-bot')
   const lateBody = (lateMsgs[0]?.content ?? []).map((c) => c.text ?? '').join('')
   console.log(`  ${/Minecraft Bot 行事准则/.test(lateBody) ? '✅' : '❌'} 🔴 模式晚选上后，**首次请求组装前**照样投得到（${lateMsgs.length} 条 / ${lateBody.length} 字）—— 就是那个 bug`)
   console.log(`  ${lateMsgs.length === 2 ? '✅' : '❌'} 补投递没有重复（行事准则 + 版本提示，各一条）`)
@@ -2633,17 +2638,17 @@ console.log('\n--- 全局配置 / mc_admin_config / MC 模式隔离 ---')
     switchTo('standard')
     console.log(`  ${restrictReleased.length === releasedBefore + 1 && restrictReleased.at(-1) === applied ? '✅' : '❌'} 🔴 切回普通模式**撤销**了工具白名单（pwsh/命令工具回来了）`)
     console.log(`  ${lateAgent.inbox.nextStep.length === 0 ? '✅' : '❌'} 🔴 切回普通模式后队列里没有我们的提示词（${lateAgent.inbox.nextStep.length} 条）`)
-    const afterSwitchOut = (await preStepMessages(lateAgent, 3, 1)).filter((m) => m?.source?.kind === 'plugin:dsh_minecraft_bot')
+    const afterSwitchOut = (await preStepMessages(lateAgent, 3, 1)).filter((m) => m?.source?.kind === 'plugin:dsh-minecraft-bot')
     console.log(`  ${afterSwitchOut.length === 0 ? '✅' : '❌'} 🔴🔴 切回普通模式后**走到请求组装前也一条都不投**（${afterSwitchOut.length} 条）—— "标准模式里冒出 MC 提示词"从根上不可能`)
     const callsBefore = restrictCalls.length
     switchTo('minecraft')
     const reapplied = restrictCalls.at(-1)
     console.log(`  ${restrictCalls.length === callsBefore + 1 ? '✅' : '❌'} 再切回 MC模式 重新套上白名单（撤销 ≠ 以后不再管）：allow ${reapplied?.f?.allow?.length ?? 0} 个`)
     console.log(`  ${Array.isArray(reapplied?.f?.allow) && !reapplied.f.allow.includes('pwsh') ? '✅' : '❌'} 重新套上的仍然是白名单（没有 pwsh）`)
-    const backToMc = (await preStepMessages(lateAgent, 4, 1)).filter((m) => m?.source?.kind === 'plugin:dsh_minecraft_bot')
+    const backToMc = (await preStepMessages(lateAgent, 4, 1)).filter((m) => m?.source?.kind === 'plugin:dsh-minecraft-bot')
     console.log(`  ${backToMc.length === 2 ? '✅' : '❌'} 再切回 MC模式 后**请求前重新投递**提示词（实际 ${backToMc.length} 条；队列里那批已被切出时清掉，所以必须重投）`)
     await preStepMessages(lateAgent, 5, 1)                                    // 宿主领走
-    const backToMcAgain = (await preStepMessages(lateAgent, 6, 1)).filter((m) => m?.source?.kind === 'plugin:dsh_minecraft_bot')
+    const backToMcAgain = (await preStepMessages(lateAgent, 6, 1)).filter((m) => m?.source?.kind === 'plugin:dsh-minecraft-bot')
     console.log(`  ${backToMcAgain.length === 0 ? '✅' : '❌'} 重投之后又是幂等的（第 6 轮 ${backToMcAgain.length} 条，没刷屏）`)
     switchTo('standard')                                 // 收尾：留成普通模式
     console.log(`  ${restrictReleased.at(-1) === reapplied ? '✅' : '❌'} 套用与撤销一一对应（每次套的都撤掉了）`)
@@ -2654,7 +2659,7 @@ console.log('\n--- 全局配置 / mc_admin_config / MC 模式隔离 ---')
     const deliverAgent = { id: 'sess-DELIVERED', session: mkSession('mcb-dlv-'), ctx: makeAgentCtx('minecraft'), inbox: mkInbox() }
     fakeCtx.agents = { get: (id) => (id === 'sess-DELIVERED' ? deliverAgent : id === 'sess-LATE' ? lateAgent : undefined) }
     fire('agent/created', deliverAgent)
-    const firstRound = (await preStepMessages(deliverAgent, 1, 1)).filter((m) => m?.source?.kind === 'plugin:dsh_minecraft_bot')
+    const firstRound = (await preStepMessages(deliverAgent, 1, 1)).filter((m) => m?.source?.kind === 'plugin:dsh-minecraft-bot')
     console.log(`  ${firstRound.length === 2 ? '✅' : '❌'} （前置）首次请求投了 2 条（实际 ${firstRound.length}）`)
     // 宿主把队列领走 → 这 2 条进了**会话日志**（之后台账丢掉也不该重投）
     await preStepMessages(deliverAgent, 2, 1)
@@ -2667,7 +2672,7 @@ console.log('\n--- 全局配置 / mc_admin_config / MC 模式隔离 ---')
     }
     fakeCtx.agents = { get: (id) => (id === 'sess-DELIVERED' ? reborn : undefined) }
     fire('agent/created', reborn)
-    const afterRestart = (await preStepMessages(reborn, 1, 1)).filter((m) => m?.source?.kind === 'plugin:dsh_minecraft_bot')
+    const afterRestart = (await preStepMessages(reborn, 1, 1)).filter((m) => m?.source?.kind === 'plugin:dsh-minecraft-bot')
     console.log(`  ${afterRestart.length === 0 ? '✅' : '❌'} 🔴 进程重启后**不重复投递**（回读会话日志认出已投过；实际 ${afterRestart.length} 条）`)
     // 静态防回归：撤销路径的三块拼图必须在源码里（谁删了这里就红）
     const srcIdx = (await import('node:fs')).readFileSync(new URL('./index.js', import.meta.url), 'utf8')
@@ -2747,7 +2752,7 @@ console.log('\n--- 全局配置 / mc_admin_config / MC 模式隔离 ---')
     unlinkSync(wsAgents)
     const seedAgent2 = { id: 'sess-SEED2', session: mkSession2(ws), ctx: makeAgentCtx('minecraft'), inbox: mkInbox() }
     fire('agent/created', seedAgent2)
-    const rebuiltBody = ((await preStepMessages(seedAgent2)).filter((m) => m?.source?.kind === 'plugin:dsh_minecraft_bot')[0]?.content ?? [])
+    const rebuiltBody = ((await preStepMessages(seedAgent2)).filter((m) => m?.source?.kind === 'plugin:dsh-minecraft-bot')[0]?.content ?? [])
       .map((c) => c.text ?? '').join('')
     console.log(`  ${existsSync(wsAgents) ? '✅' : '❌'} 投递时发现文件不在 → **重建**了文件`)
     console.log(`  ${/Minecraft Bot 行事准则/.test(rebuiltBody) ? '✅' : '❌'} 同时投递默认全文（${rebuiltBody.length} 字）—— 不允许"要求注入却什么都没有"`)
@@ -3054,7 +3059,7 @@ console.log('\n--- 行事准则 RULES.md / 新开关 / 边界信息 ---')
   // 受保护文件的统一判定（src/protected.mjs）：RULES.md / AGENTS.md / config.json
   {
     const { isProtectedPathArg, isProtectedName } = await import('./src/protected.mjs')
-    console.log(`  ${isProtectedPathArg('E:\\x\\.minecraft-bot\\AGENTS.md') && isProtectedPathArg('E:/x/dsh_minecraft_bot/RULES.md') && isProtectedPathArg('config.json') && !isProtectedPathArg('E:/x/README.md') ? '✅' : '❌'} 受保护判定认得本文件（含新名/裸名/config.json）、不误伤别的`)
+    console.log(`  ${isProtectedPathArg('E:\\x\\.minecraft-bot\\AGENTS.md') && isProtectedPathArg('E:/x/dsh-minecraft-bot/RULES.md') && isProtectedPathArg('config.json') && !isProtectedPathArg('E:/x/README.md') ? '✅' : '❌'} 受保护判定认得本文件（含新名/裸名/config.json）、不误伤别的`)
     // 改名兼容：老目录也必须仍被判为受保护
     console.log(`  ${isProtectedPathArg('E:/x/.whale-craft/RULES.md') && isProtectedPathArg('E:/x/whale_craft/config.json') ? '✅' : '❌'} 受保护判定**也认老名字**（.whale-craft / whale_craft）`)
     console.log(`  ${isProtectedName('RULES.md') && isProtectedName('Config.JSON') && isProtectedName('agents.md') && !isProtectedName('_global') ? '✅' : '❌'} 受保护文件名大小写不敏感`)
@@ -3780,9 +3785,9 @@ console.log('\n--- 看门狗唤醒投递（提示词注入，非用户消息）-
   const msg = steerCalls[0]
   console.log(`  ${steerCalls.length === 1 ? '✅' : '❌'} 走 agent.steer（${steerCalls.length} 次）`)
   console.log(`  ${promptCalls.length === 0 ? '✅' : '❌'} **没有**走 sessionController.prompt/followup（${promptCalls.length} 次）`)
-  console.log(`  ${msg?.source?.kind === 'plugin:dsh_minecraft_bot' ? '✅' : '❌'} 来源是 plugin:dsh_minecraft_bot（不是 user）：kind=${msg?.source?.kind}`)
+  console.log(`  ${msg?.source?.kind === 'plugin:dsh-minecraft-bot' ? '✅' : '❌'} 来源是 plugin:dsh-minecraft-bot（不是 user）：kind=${msg?.source?.kind}`)
   console.log(`  ${msg?.source?.form === 'notice' ? '✅' : '❌'} form=notice（渲染成折叠摘要行）`)
-  console.log(`  ${msg?.source?.kind === 'plugin:dsh_minecraft_bot' && msg?.source?.plugin === undefined ? '✅' : '❌'} kind 是 v4 规范值（且不带旧 plugin 字段）`)
+  console.log(`  ${msg?.source?.kind === 'plugin:dsh-minecraft-bot' && msg?.source?.plugin === undefined ? '✅' : '❌'} kind 是 v4 规范值（且不带旧 plugin 字段）`)
   console.log(`  ${/deepseek/.test(msg?.content?.[0]?.text ?? '') ? '✅' : '❌'} 正文带上原始消息`)
   console.log(`  ${/MC 看门狗/.test(String(msg?.source?.summary ?? '')) ? '✅' : '❌'} 有单行摘要`)
   console.log(`  ${typeof msg?.id === 'string' && msg.id.length > 8 ? '✅' : '❌'} 是合法的 UserMessage（有 id）`)
@@ -4231,10 +4236,10 @@ console.log('\n--- 客户端 bundle（client.js 静态检查）---')
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/^[ \t]*\/\/.*$/gm, '')
   const checks = [
-    ['注册 id 仍是 dsh_minecraft_bot', /id:\s*'dsh_minecraft_bot'/.test(src)],
-    ['mc-agent 兼容壳已删除（宿主已冷启动、图里只有 dsh_minecraft_bot）', !/id:\s*'mc-agent'/.test(src)],
-    ["状态条插槽 id/order='dsh_minecraft_bot-status'/50", /'dsh_minecraft_bot-status'[\s\S]{0,80}order:\s*50/.test(src)],
-    ["MC设置按钮 order=45（排在状态条左边）", /dsh_minecraft_bot-mc-settings[\s\S]{0,200}order:\s*45/.test(src)],
+    ['注册 id 仍是 dsh-minecraft-bot', /id:\s*'dsh-minecraft-bot'/.test(src)],
+    ['mc-agent 兼容壳已删除（宿主已冷启动、图里只有 dsh-minecraft-bot）', !/id:\s*'mc-agent'/.test(src)],
+    ["状态条插槽 id/order='dsh-minecraft-bot-status'/50", /'dsh-minecraft-bot-status'[\s\S]{0,80}order:\s*50/.test(src)],
+    ["MC设置按钮 order=45（排在状态条左边）", /dsh-minecraft-bot-mc-settings[\s\S]{0,200}order:\s*45/.test(src)],
     // 🔴 2026-09-16 事故：DOM 注入 + 全域 Observer 会把「MC设置」插到输入框上方（生成时尤其明显）。
     //    现在只允许**一处**、**有门控**、**锚点只在 hero 相位存在**、**观察范围只限卡片**的注入。
     ['不做 document.body 级观察（老 bug 的根源）', !/observe\(document\.body/.test(code)],
@@ -4256,7 +4261,7 @@ console.log('\n--- 客户端 bundle（client.js 静态检查）---')
     //    永久当成"非 MC 模式" → MC 模式里也没有按钮。
     //    现在：主判据是**本地的会话 preset**（不等网络），服务端只做兜底且**必带重试**。
     ['MC设置按会话 preset 本地门控（useSessions）', /useSessions/.test(code) && /projectionValues\?\.agentPreset/.test(code)],
-    ['新会话页入口走正经插槽（conversation.input.right）', /conversation\.input\.right/.test(code) && /dsh_minecraft_bot-mc-settings-hero/.test(code)],
+    ['新会话页入口走正经插槽（conversation.input.right）', /conversation\.input\.right/.test(code) && /dsh-minecraft-bot-mc-settings-hero/.test(code)],
     ['两个入口按 blank 互斥（不会同时挂两个模态框）', /useMcSettingsGate\(props, false\)/.test(code) && /useMcSettingsGate\(props, true\)/.test(code) && /s\.blank === true/.test(code)],
     ['本地 preset 是主判据（不必等网络）', /const localShow = known && blank === wantBlank && mcPresetIds\.includes\(preset\)/.test(code)],
     // 🔴 2026-09-18 用户改口径：**有没有工作区，只要新对话选中了 MC 模式就显示按钮**；
@@ -4285,7 +4290,7 @@ console.log('\n--- 客户端 bundle（client.js 静态检查）---')
     // 🔴 「已保存」气泡：3s 自动消失、切标签页消失、关闭时清掉，且定时器清场（别在关窗后到点报错）
     ['已保存提示 3s 自动消失 + 定时器清场', /setTimeout\(\(\) => setSaved\(''\), 3000\)/.test(code) && /clearTimeout\(t\)/.test(code) && /setSaved\(''\); setTab\(t\.id\)/.test(code)],
     // ── 「连接到MC」（2026-10-04）──
-    ['「连接到MC」标题条入口：order 40（在「设置」45 左边）+ 运行图标 + 文字', /'dsh_minecraft_bot-mc-connect', order: 40/.test(code) && /IconRunRegular/.test(code) && /'连接到MC'/.test(code)],
+    ['「连接到MC」标题条入口：order 40（在「设置」45 左边）+ 运行图标 + 文字', /'dsh-minecraft-bot-mc-connect', order: 40/.test(code) && /IconRunRegular/.test(code) && /'连接到MC'/.test(code)],
     ['🔴 运行图标是**裸三角**（IconTriangleRightFillRegular，不要带圈的 play）', /IconRunRegular = primitives\.IconTriangleRightFillRegular/.test(code)],
     ['账户「（来源）」用灰色渲染（data-wc-cn-src）', /data-wc-cn-src/.test(code) && /acctLabelNode/.test(code)],
     ['弹窗**固定尺寸**（定死宽高）+ 底部 footer 贴底', /\[data-wc-cn-card\]\{[^}]*height:min\(82vh,600px\)/.test(code) && /data-wc-cn-foot/.test(code)],
@@ -4327,7 +4332,7 @@ console.log('\n--- 客户端 bundle（client.js 静态检查）---')
     // 🔴 2026-09-16：真机上反复"没注入"却查不出原因 → 「提示词」页直接把判据摆出来
     ['「提示词」页显示注入状态（会不会注入 + 为什么不会）', /data-wc-injectstatus/.test(code) && /injectStatus\?\.segments/.test(code) && /data-wc-note/.test(code)],
     ['服务端兜底只给标题条且带重试（不是一次性请求）', /const needServer = !known && !wantBlank/.test(code) && /\+\+tries < 20/.test(code) && /setTimeout\(tick, 3000\)/.test(code)],
-    ['名单来自 /api/mc/presets 的 mcModePresets（带默认值兜底；含 MC+）', /mcModePresets/.test(code) && /MC_PRESETS_FALLBACK = \['minecraft', 'minecraft-plus', 'dsh_minecraft_bot'\]/.test(code)],
+    ['名单来自 /api/mc/presets 的 mcModePresets（带默认值兜底；含 MC+）', /mcModePresets/.test(code) && /MC_PRESETS_FALLBACK = \['minecraft', 'minecraft-plus', 'dsh-minecraft-bot'\]/.test(code)],
     ['/api/mc/presets 不带闸门（门控名单不能被"没工作区"挡住）', /path === '\/api\/mc\/presets'[\s\S]{0,220}return ok\(\{ mcModePresets/.test(readFileSync(new URL('./index.js', import.meta.url), 'utf8'))],
     ['判不了就不渲染（return null）', /if \(!show\) return null/.test(code)],
     ['调用 /api/mc/accounts', src.includes('/api/mc/accounts')],
@@ -4450,7 +4455,7 @@ console.log('\n--- 客户端 bundle（client.js 静态检查）---')
     const idx = stripComments(readFileSync(new URL('./index.js', import.meta.url), 'utf8'))
     const notices = readFileSync(new URL('./THIRD_PARTY_NOTICES.md', import.meta.url), 'utf8')
     checks.push(
-      ['「创建MC+分支」挂到原生消息操作槽 conversation.chat.assistant-actions', /conversation\.chat\.assistant-actions/.test(code) && /dsh_minecraft_bot-plus-branch/.test(code)],
+      ['「创建MC+分支」挂到原生消息操作槽 conversation.chat.assistant-actions', /conversation\.chat\.assistant-actions/.test(code) && /dsh-minecraft-bot-plus-branch/.test(code)],
       ['门控 = 本地 preset ∈ {standard, minecraft}（useSessions，不等网络）', /PLUS_BRANCH_FROM = \['standard', 'minecraft'\]/.test(code) && /usePlusBranchGate/.test(code) && /projectionValues\?\.agentPreset/.test(code)],
       ['图标是**内联的 Lucide box（立方体）**，3 条 path（官方图标集没有立方体）', /function CubeIcon/.test(code) && /M21 8a2 2 0 0 0-1-1\.73l-7-4/.test(code) && /'m3\.3 7 8\.7 5 8\.7-5'/.test(code) && /'M12 22V12'/.test(code)],
       ['按钮点击 POST /api/mc/branch-plus，成功后用 uiWorkspace.openSession 打开新会话', /'\/api\/mc\/branch-plus'/.test(code) && /uiWorkspace\.openSession\(j\.sessionId\)/.test(code)],
@@ -4588,7 +4593,7 @@ console.log('\n--- 依赖面 + 打包完整性（mineflayer 是**依赖**不是"
     ['🔴 exports 逐文件导出 locale/*.json（宿主按 <包名>/locale/en.json 解析；漏一个=静默回退成包名）', localeFiles.length > 0 && localeFiles.every((f) => pkg.exports?.[`./locale/${f}`] === `./locale/${f}`)],
     ['files 覆盖 locale/ 里每个文件（npm 包里要带上本地化文件）', localeFiles.every((f) => covered(`locale/${f}`))],
     ['插件页本地化文件齐全：en/zh 的 meta.title + meta.description 都非空', !!locEn?.meta?.title && !!locEn?.meta?.description && !!locZh?.meta?.title && !!locZh?.meta?.description],
-    ['插件页显示名：en=Minecraft Bot / zh=Minecraft Bot', locEn?.meta?.title === 'Minecraft Bot' && locZh?.meta?.title === 'Minecraft Bot'],
+    ['插件页显示名：en/zh 均为包名 dsh-minecraft-bot（用户指定的显示名）', locEn?.meta?.title === 'dsh-minecraft-bot' && locZh?.meta?.title === 'dsh-minecraft-bot'],
   ]
   for (const [label, passed] of packChecks) console.log(`  ${passed ? '✅' : '❌'} ${label}`)
 

@@ -1,6 +1,6 @@
 // -*- coding: utf-8 -*-
 /**
- * dsh_minecraft_bot / accounts.mjs —— MC账户库（元数据）+ 凭据封装（密码/token）
+ * dsh-minecraft-bot / accounts.mjs —— MC账户库（元数据）+ 凭据封装（密码/token）
  * ============================================================================
  * 用户 2026-09-16 的要求：
  *   · 默认有一个**离线账户 DeepSeek**；离线账户可改名、可自定义 UUID
@@ -360,7 +360,7 @@ export class AccountStore {
       const p = rec?.payload
       if (!p || typeof p !== 'object') return null
       return { password: p.password ?? null, accessToken: p.accessToken ?? null, clientToken: p.clientToken ?? null, refreshedAt: p.refreshedAt ?? null }
-    } catch (e) { this.logger?.warn?.(`[dsh_minecraft_bot] 读凭据失败 ${innerID}：${e.message}`); return null }
+    } catch (e) { this.logger?.warn?.(`[dsh-minecraft-bot] 读凭据失败 ${innerID}：${e.message}`); return null }
   }
 
   async deleteCredential (innerID) {

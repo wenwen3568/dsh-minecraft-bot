@@ -4,28 +4,28 @@
 
 ## 1. DSH 插件形态与挂载
 
-dsh_minecraft_bot 是**标准 DSH 插件**（两半端）：
+dsh-minecraft-bot 是**标准 DSH 插件**（两半端）：
 
 | 半端 | 文件 | 挂载方式 |
 | --- | --- | --- |
 | host（服务端） | `index.js` + `src/` | `package.json` → `dsh.bundle.patch: ./cordis.patch.yml`；profile 的 `dsh.profile.bundles` 里列包名即生效 |
 | client（浏览器） | `client.js` | `package.json` → `exports["./client"]`；`dsh.client.platform: "web"` |
 
-- `cordis.patch.yml` 内容就一件事：`insert: - id: dsh_minecraft_bot / name: dsh_minecraft_bot`（2026-10-02 起连 config 块也去掉了——`autoConnect` 是 0.1 时代的死配置）。
-- `index.js` 导出 `name='dsh_minecraft_bot'`、`inject=['webServer','tools']`、`Config`（schemastery schema；**宿主拿不到 schemastery 时不导出**，`apply` 自己兜默认值——见 [src-modules.md §16](src-modules.md)）、`apply(ctx, config)`。
+- `cordis.patch.yml` 内容就一件事：`insert: - id: dsh-minecraft-bot / name: dsh-minecraft-bot`（2026-10-02 起连 config 块也去掉了——`autoConnect` 是 0.1 时代的死配置）。
+- `index.js` 导出 `name='dsh-minecraft-bot'`、`inject=['webServer','tools']`、`Config`（schemastery schema；**宿主拿不到 schemastery 时不导出**，`apply` 自己兜默认值——见 [src-modules.md §16](src-modules.md)）、`apply(ctx, config)`。
   - 两个宿主包（`@deepseek-ai/dsh-tools` / `schemastery`）都是 **optional 且可缺省**：顶层不做静态 import（那会让干净安装/官方 desktop 在链接期就 `failed to import`，issue #5）；`defineTool` 走 `src/tool-def.mjs` 的宿主优先/内置兜底。
 - **host 半端不热重载**（装/改后要重启 DSH）；**client bundle 是 HMR 热更**的。
-- 浏览器端入口协议：`window.__ModuleLoader__.load({ id:'dsh_minecraft_bot', factory(require){...} })`，`apply(ctx)` 往 `slots` 注册三个插槽。
+- 浏览器端入口协议：`window.__ModuleLoader__.load({ id:'dsh-minecraft-bot', factory(require){...} })`，`apply(ctx)` 往 `slots` 注册三个插槽。
 
 ## 2. 运行时组件图
 
 ```
 DSH host 进程
 └─ index.js apply(ctx, config)
-   ├─ PluginConfig          $DSH_HOME/dsh_minecraft_bot/config.json（全局，热生效）
+   ├─ PluginConfig          $DSH_HOME/dsh-minecraft-bot/config.json（全局，热生效）
    ├─ wsconfig（src）        <记忆根>/config.json 按工作区的配置（提示词三开关 + 版本标记；迁移/建档）
    ├─ protected（src）       RULES.md / AGENTS.md / config.json 的"可读不可写"统一判定
-   ├─ AccountStore          $DSH_HOME/dsh_minecraft_bot/accounts.json + 宿主凭据服务（密码/token）
+   ├─ AccountStore          $DSH_HOME/dsh-minecraft-bot/accounts.json + 宿主凭据服务（密码/token）
    ├─ McRegistry            agentId → McSession
    │   └─ McSession         McBot + events[]（≤200 条）+ Watchdog + selectedAccount
    │       └─ McBot         src/core.mjs：mineflayer 实例（一个游戏角色）
@@ -63,7 +63,7 @@ DSH host 进程
 | `reconnectPending` | 掉线置位；**真重连成功或手动 mc_connect 成功才清** —— 覆盖"正在尝试连接"那几十秒，免得状态条退回"未上线" |
 | `active`（HTTP） | `online || reconnecting || reconnectPending || watchdog.armed` —— 决定浏览器状态条显不显示 |
 
-- **单实例锁**：连服期间 `$DSH_HOME/dsh_minecraft_bot/.instance.<会话>.json`（`lockDir = stateDir`，不写包目录）。
+- **单实例锁**：连服期间 `$DSH_HOME/dsh-minecraft-bot/.instance.<会话>.json`（`lockDir = stateDir`，不写包目录）。
 
 ## 4. 游戏侧核心：`McBot`（src/core.mjs）
 
@@ -107,7 +107,7 @@ DSH host 进程
 | 3 | **版本硬提示词**（硬编码随版本发布：哪些工具不成熟、本版本能力短板） | 无开关 |
 
 - **挂载点**：`agent/pre-step` waterfall（放行前**必须 `next()`**），把提示行改写进 `decision.messages` 的**本步最前**（不能塞 `inbox.nextStep` —— 宿主 `preStep()` 先 `inbox.claim()` 再跑瀑布，塞队列会晚一步）。
-- **去重三层**：① 台账 `noticeLedger`（指纹 `preset|PLUGIN_VERSION`）；② 会话日志回读 `deliveredRelsFor`（找 `source.plugin==='dsh_minecraft_bot' && form==='notice'` 的历史消息）；③ `inbox` 队列同名检查。
+- **去重三层**：① 台账 `noticeLedger`（指纹 `preset|PLUGIN_VERSION`）；② 会话日志回读 `deliveredRelsFor`（找 `source.plugin==='dsh-minecraft-bot' && form==='notice'` 的历史消息）；③ `inbox` 队列同名检查。
 - **切出 MC 模式**时 `withdrawAgentsMdNotices`：清队列 + 清台账 + 划 `since` 时间线。
 - **为什么叫 RULES.md 不叫 AGENTS.md**：DSH 会把 `AGENTS.md`/`CLAUDE.md` 当工作区指令自动注入任何碰过该目录的会话（不受插件开关控制）。改名的效果 = 注入只剩插件这一条通道、且只对 MC 模式生效。老文件自动迁移进 `RULES.md`，原文件改名 `AGENTS.md.bak-<时间>`（内容不丢、宿主不再认）。
 - **受保护文件对 AI 只读**（RULES.md / AGENTS.md / config.json；文件工具 guard + `MemoryStore` 写方法两条路，判定统一在 `src/protected.mjs`）。`rulesFollowVersion`（默认开，**按工作区**）靠 config.json 的 `rulesVersion` 字段在新版本时整体替换；首次见到无记录只记版本不覆盖。旧工作区单独的 `.rules-version` 标记会在"备好记忆目录"时机迁入 config.json 并删除（迁移见 `src/wsconfig.mjs`）。
@@ -115,7 +115,7 @@ DSH host 进程
 
 ## 7. MC模式 / MC+模式 与权限隔离（三档）
 
-判据：`isMcModeAgent`（preset ∈ `mcModePresets`，默认 `['minecraft','minecraft-plus','dsh_minecraft_bot']`）；
+判据：`isMcModeAgent`（preset ∈ `mcModePresets`，默认 `['minecraft','minecraft-plus','dsh-minecraft-bot']`）；
 变体：`isMcPlusAgent`（再 ∈ `mcPlusPresets`，默认 `['minecraft-plus']`）。两个 preset 由本包
 `presets/*.patch.yml` 声明提供（见 §8）。工具策略是一个三档状态机（`mcPolicyKind` + `mcRestrictRelease`，
 kind 变化先 release 再套新）：
@@ -179,7 +179,7 @@ kind 变化先 release 再套新）：
 
 - **设置类 API 的错误形态统一 200 + `{ok:false, error, needUserAction?, hint?}`**（前端 `apiFetch` 要求 `payload.ok===true`）。
 - **「连接到MC」的注入时机（2026-10-04）**：`/api/mc/connect` 只**注入 + 唤醒**——`sess.interruptWait('connect')` → `agent.steer(message)`（空闲起一轮、运行中插话）。正文由 `src/connect-prompt.mjs` 组装（追加插槽 `CONNECT_PROMPT_APPENDERS`）。历史只记 `via!=='lan'` 的地址（`src/serverhistory.mjs`，全局 `servers.json`）。
-  ⚠️ **对话中**用插件提示行（`source.kind='plugin:dsh_minecraft_bot'` + notice，**绝不冒充用户**）；**新对话页**（`asUser:true`）改用**玩家消息**（`kind:'user'` + 正文前 `[system] `）——用户明确要求的例外，因为在全新会话里插件提示行不触发那一轮。
+  ⚠️ **对话中**用插件提示行（`source.kind='plugin:dsh-minecraft-bot'` + notice，**绝不冒充用户**）；**新对话页**（`asUser:true`）改用**玩家消息**（`kind:'user'` + 正文前 `[system] `）——用户明确要求的例外，因为在全新会话里插件提示行不触发那一轮。
 - **「创建MC+分支」的改模式机制（2026-10-05）**：`POST /api/mc/branch-plus` 在宿主侧做三件事——
   ① `ctx.get('sessionController').fork({sessionId, atSeq})`；② 把新会话的 preset 改成 `minecraft-plus`；
   ③ 标题 +1（对齐原生分支「标题 (2)」，失败无妨）。`atSeq` 由 `messageId` 反查（`sessionQuery.observeSession`
@@ -227,7 +227,7 @@ kind 变化先 release 再套新）：
 
 | 东西 | 位置 |
 | --- | --- |
-| 全局配置 / 账户元数据 / 日志 / 会话锁 | `$DSH_HOME/dsh_minecraft_bot/`（`config.json` / `accounts.json` / `logs/minecraft-bot.log` / `.instance.<会话>.json`） |
+| 全局配置 / 账户元数据 / 日志 / 会话锁 | `$DSH_HOME/dsh-minecraft-bot/`（`config.json` / `accounts.json` / `logs/minecraft-bot.log` / `.instance.<会话>.json`） |
 | 凭据（password/token） | 宿主凭据服务 `$DSH_HOME/.credentials.yaml`（key=`minecraft-bot/<innerID>`；**绝不降级写明文**） |
 | 记忆 / 行事准则 / 输出 / 发布区 | `<会话工作区>/.minecraft-bot/`（`README.md` / `RULES.md` / `config.json` / `.out/` / `.express/`） |
 | 按工作区的配置（提示词三开关 + 版本标记） | `<会话工作区>/.minecraft-bot/config.json`（旧版单独的 `.rules-version` 标记会迁入并删除） |
@@ -269,6 +269,6 @@ kind 变化先 release 再套新）：
 - `plugins.bundle.config`（keyed，key = 包名）：bundle 详情页的配置区——契约明确"插件自己的配置"放这里，最贴合。
 - `settings.plugins.tab`（list）：在 设置→内置插件 页加一个标签页（库存页 id `'all'` 是样例）。
 - `plugins.detail.actions` / `.badge` / `.section`（list）：详情页按钮/徽章/区块；组件收到 `subject`，不是本包时渲染 null。
-- `pluginNavigation.openBundle('dsh_minecraft_bot')`：从任何地方跳到插件页并打开指定包（反向入口）。
+- `pluginNavigation.openBundle('dsh-minecraft-bot')`：从任何地方跳到插件页并打开指定包（反向入口）。
 - 槽组件可用标准 hooks：`useSessions` / `useWorkspaces` / `usePanelInfo` / `useResource` 等。
 - ✅ 插件详情页的「设置」入口（`plugins.detail.actions`，root 作用域、无会话/工作区）：模态框走**无工作区模式** —— 全局项可编辑，工作区项隐藏/只读，详见 [client-ui.md](client-ui.md)。

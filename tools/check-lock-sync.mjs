@@ -1,6 +1,6 @@
 // -*- coding: utf-8 -*-
 /**
- * dsh_minecraft_bot / check-lock-sync.mjs —— package-lock.json 与 package.json 是否同步
+ * dsh-minecraft-bot / check-lock-sync.mjs —— package-lock.json 与 package.json 是否同步
  * ============================================================================
  * 为什么单独有这个脚本（2026-11 真事）：
  *   给 `optionalDependencies` 加了五个 mineflayer 插件，只改了 package.json、忘了重生成 lock，

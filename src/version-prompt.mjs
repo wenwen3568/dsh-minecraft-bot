@@ -1,6 +1,6 @@
 // -*- coding: utf-8 -*-
 /**
- * dsh_minecraft_bot / version-prompt.mjs —— **版本硬提示词**（随版本发布，用户在界面上改不了）
+ * dsh-minecraft-bot / version-prompt.mjs —— **版本硬提示词**（随版本发布，用户在界面上改不了）
  * ============================================================================
  * 用户 2026-09-16 定的：
  *   "我们应该加入'版本硬提示词'，是我们硬编码的、随版本发布的提示词，在行事准则之后
@@ -26,8 +26,8 @@ import { createHash } from 'node:crypto'
  * 生成本版本的硬提示词**正文**。
  *
  * 🔴 用户 2026-09-16 定：**正文里不写版本号**（选项 A）。版本由两条自动生成的行携带 ——
- *    · 模型看得见的来源行：`Instructions from: dsh_minecraft_bot@<版本>（内置版本提示，随插件版本更新）`；
- *    · 用户看得见的折叠标题：`提示词注入：dsh_minecraft_bot v<版本> 版本提示（<正文短哈希>）`。
+ *    · 模型看得见的来源行：`Instructions from: dsh-minecraft-bot@<版本>（内置版本提示，随插件版本更新）`；
+ *    · 用户看得见的折叠标题：`提示词注入：dsh-minecraft-bot v<版本> 版本提示（<正文短哈希>）`。
  *    正文写死版本号会变成第三遍，还会让人误以为"改版本就得改正文"。
  *    所以：**正文跨版本保持不变，哈希只标记这段文字本身**。
  * @returns {string}
@@ -49,12 +49,12 @@ export function versionPromptHash () {
   return createHash('sha256').update(versionPromptText()).digest('hex').slice(0, 8)
 }
 
-/** 折叠标题：`提示词注入：dsh_minecraft_bot v0.1.0 版本提示（a1b2c3d4）` */
+/** 折叠标题：`提示词注入：dsh-minecraft-bot v0.1.0 版本提示（a1b2c3d4）` */
 export function versionPromptTitle (version) {
-  return `提示词注入：dsh_minecraft_bot v${String(version ?? '').trim() || 'unknown'} 版本提示（${versionPromptHash()}）`
+  return `提示词注入：dsh-minecraft-bot v${String(version ?? '').trim() || 'unknown'} 版本提示（${versionPromptHash()}）`
 }
 
 /** 正文首行那行"来源"（照 DSH 原生 `Instructions from: …` 的形状） */
 export function versionPromptSource (version) {
-  return `dsh_minecraft_bot@${String(version ?? '').trim() || 'unknown'}（内置版本提示，随插件版本更新）`
+  return `dsh-minecraft-bot@${String(version ?? '').trim() || 'unknown'}（内置版本提示，随插件版本更新）`
 }
