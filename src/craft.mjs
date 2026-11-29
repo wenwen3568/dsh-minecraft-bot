@@ -54,6 +54,49 @@ export function inventoryCounts (bot) {
   return m
 }
 
+/**
+ * 方块名 → 挖掉后**真正进包**的物品名（只列常见的"名字对不上"的方块）。
+ *
+ * 🔴 2026-11-29 真机踩坑：mc_collect 挖 stone / iron_ore，背包里明明多了 cobblestone / raw_iron，
+ *    报告却说"已挖，掉落没进包"。根因是它拿**方块名**去数背包，而这两个方块掉的是**另一个物品名**。
+ *    采集完成判定必须用"掉落后实际进包的物品"，不能用方块名。
+ */
+export const BLOCK_TO_DROP = {
+  stone: 'cobblestone',
+  cobblestone: 'cobblestone',
+  deepslate: 'cobbled_deepslate',
+  iron_ore: 'raw_iron',
+  deepslate_iron_ore: 'raw_iron',
+  gold_ore: 'raw_gold',
+  deepslate_gold_ore: 'raw_gold',
+  coal_ore: 'coal',
+  deepslate_coal_ore: 'coal',
+  diamond_ore: 'diamond',
+  deepslate_diamond_ore: 'diamond',
+  emerald_ore: 'emerald',
+  deepslate_emerald_ore: 'emerald',
+  lapis_ore: 'lapis_lazuli',
+  deepslate_lapis_ore: 'lapis_lazuli',
+  redstone_ore: 'redstone',
+  deepslate_redstone_ore: 'redstone',
+  nether_gold_ore: 'gold_nugget',
+  gravel: 'gravel',          // 可能是 flint，但总数变化照样能检出（见 countGain）
+}
+
+/** 采集时"进包判定"要看的名字集合：方块本身 + 它的掉落物（若有） */
+export function dropNamesFor (blockName) {
+  const n = String(blockName ?? '')
+  return [n, BLOCK_TO_DROP[n]].filter(Boolean)
+}
+
+/**
+ * 采集前后背包里"目标物品"的增量（可能分散在多种掉落物上，如 1 原木 = 原木 + 树苗）。
+ * @returns {number}
+ */
+export function countGain (before, after, blockName) {
+  return dropNamesFor(blockName).reduce((sum, n) => sum + Math.max(0, (after[n] ?? 0) - (before[n] ?? 0)), 0)
+}
+
 /** 物品名 → 注册表条目（拿不到就是 null） */
 export function itemOf (bot, name) {
   const n = String(name ?? '').trim()

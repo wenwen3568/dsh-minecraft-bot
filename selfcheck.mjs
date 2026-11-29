@@ -3702,6 +3702,7 @@ console.log('\n--- 无 OP 建造（创造模式自动取物）---')
       setControlState: () => {},
       dig: async () => {},
     }
+    state.setBlock = (name) => world.set('1,64,0', name)
     return { fake, state }
   }
 
@@ -3723,7 +3724,7 @@ console.log('\n--- 无 OP 建造（创造模式自动取物）---')
     bot.bot = fake
     let err = null
     try { await bot.placeBlock({ x: 1, y: 64, z: 0, name: 'oak_planks' }) } catch (e) { err = e }
-    console.log(`  ${state.setCalls.length === 0 && /背包里没有/.test(String(err?.message)) ? '✅' : '❌'} 生存模式不自动取物（报错：${String(err?.message).slice(0, 28)}…）`)
+    console.log(`  ${state.setCalls.length === 0 && /背包里没有|服务器实际/.test(String(err?.message)) ? '✅' : '❌'} 生存模式不自动取物（报错：${String(err?.message).slice(0, 28)}…）`)
   }
 
   // ③ 不给方块名 + 背包空 → 报错要指导性（告诉它给 name 就能自动取）
@@ -3748,6 +3749,26 @@ console.log('\n--- 无 OP 建造（创造模式自动取物）---')
     const used = state.setCalls[0]?.slot
     console.log(`  ${used === 36 ? '✅' : '❌'} 同款复用原槽位（用了 ${used}，而不是空槽 38）`)
     console.log(`  ${fake.inventory.slots[37]?.name === 'stone' ? '✅' : '❌'} 没有覆盖掉别的方块（stone 还在 37）`)
+  }
+
+  // ⑤ 2026-11-29 真机修复：采集/放置的几处坑
+  {
+    const { countGain, dropNamesFor, BLOCK_TO_DROP } = await import('./src/craft.mjs')
+    console.log(`  ${BLOCK_TO_DROP.stone === 'cobblestone' && BLOCK_TO_DROP.iron_ore === 'raw_iron' ? '✅' : '❌'} 方块→掉落物映射（stone→cobblestone / iron_ore→raw_iron，修"掉落没进包"误报）`)
+    console.log(`  ${countGain({}, { cobblestone: 8 }, 'stone') === 8 && countGain({}, { raw_iron: 4 }, 'iron_ore') === 4 ? '✅' : '❌'} 采集增量按"实际掉落物"算，不按方块名`)
+    console.log(`  ${dropNamesFor('stone').includes('cobblestone') && dropNamesFor('oak_log').includes('oak_log') ? '✅' : '❌'} 掉落物名集合同时含方块名与其产物`)
+  }
+  {
+    // 多候选面重试：第一个 ref 拒绝时，换第二个面能放成功（矿道里"block is still air"的修复）
+    const slots = new Array(45).fill(null)
+    slots[36] = { name: 'furnace', count: 1 }
+    const { fake, state } = mkFakeBot({ gameMode: 'survival', slots })
+    let tries = 0
+    fake.placeBlock = async () => { tries++; if (tries === 1) throw new Error('block is still air'); state.setBlock('furnace') }
+    const bot = new McBot({ instanceId: 'selftest-nop5' })
+    bot.bot = fake
+    const r = await bot.placeBlock({ x: 1, y: 64, z: 0, name: 'furnace' })
+    console.log(`  ${tries >= 2 && /furnace/.test(String(r.placed)) ? '✅' : '❌'} 放置首面失败会换面重试（tries=${tries}, placed=${r.placed}）——矿道场景不再一撞就失败`)
   }
   }
 }

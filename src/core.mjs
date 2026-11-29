@@ -21,7 +21,7 @@ import vec3pkg from 'vec3'
 import { offlineUuid, dashUuid } from './accounts.mjs'
 import { supportedRange, isVersionSupported } from './mcversion.mjs'
 import { attachPlugins, hasPlugin, pluginStatus, pluginAvailability, autoEatControl } from './plugins.mjs'
-import { craftItem, craftPlan, listRecipes, findCraftingTable, countItem, inventoryCounts, pickFuel, CRAFTING_TABLE, FURNACE_NAMES } from './craft.mjs'
+import { craftItem, craftPlan, listRecipes, findCraftingTable, countItem, inventoryCounts, countGain, dropNamesFor, pickFuel, CRAFTING_TABLE, FURNACE_NAMES } from './craft.mjs'
 import { COST_INF, COSTS, COEFFICIENTS, MIN_DIST_PATH, MinHeap, MovementTracker, findPathAStar, avoidWalkingInto, calculateMoveCost, canWalkThrough, canWalkOn, canPlaceAgainst, findPlacePosition, generateMoveInputs, isStuck, isWater, isLava, isClimbable, snapStartPosition, scanAhead, octileDistance } from './movement-helper.mjs'
 import { EventEmitter } from 'node:events'
 import { createRequire } from 'node:module'
@@ -2024,18 +2024,23 @@ export class McBot extends EventEmitter {
         await sleep(200)
         out.push(`挖掉 ${nm} @ ${p} → 现在 ${b.blockAt(p)?.name ?? '?'}`)
 
-        // 🔴 autoPickup：挖完后自动走到掉落物拾取（默认开启）
+        // 🔴 autoPickup：挖完后自动走到掉落物拾取（默认开启）。
+        //    🔴 2026-11-29：掉落物名 != 方块名（stone→cobblestone、iron_ore→raw_iron），
+        //       旧版 `drop.name === nm` 永远匹配不上 → "掉落没进包"。改用 dropNamesFor。
         if (autoPickup) {
           try {
-            const drops = Object.values(b.entities).filter((e) =>
-              e.objectType === 'Item' && e.position.distanceTo(p) <= 4
+            const want = new Set(dropNamesFor(nm))
+            for (let t = 0; t < 8; t++) {
+              const near = Object.values(b.entities ?? {}).some((e) => e?.objectType === 'Item' && want.has(e.name) && e.position.distanceTo(p) <= 4)
+              if (near) break
+              await sleep(150)
+            }
+            const drops = Object.values(b.entities ?? {}).filter((e) =>
+              e?.objectType === 'Item' && want.has(e.name) && e.position.distanceTo(p) <= 4
             )
-            for (const drop of drops) {
-              if (drop.name === nm) {
-                await this.gotoPoint({ x: drop.position.x, y: drop.position.y, z: drop.position.z }, { arrive: 1.5, budget: 5000 })
-                await sleep(200) // 等拾取动画
-                break
-              }
+            for (const drop of drops.slice(0, 4)) {
+              await this.gotoPoint({ x: drop.position.x, y: drop.position.y, z: drop.position.z }, { arrive: 1.5, budget: 5000 })
+              await sleep(200) // 等拾取动画
             }
           } catch { /* 忽略拾取失败 */ }
         }
@@ -2431,15 +2436,28 @@ export class McBot extends EventEmitter {
 
   /* ───────────── 放置 / 破坏（"搭高"就该用工具，不要用 /setblock） ───────────── */
 
-  /** 找一个能对着放的相邻实体方块 */
-  #placeRef (pos) {
+  /**
+   * 找所有"能对着放的相邻实体方块"（按"离机器人由近到远"排序）。
+   * 🔴 2026-11-29 真机修复：旧版只返回**第一个**找到的 ref，矿道里那个 ref 常在机器人背后
+   *    ⇒ lookAt 看向它时准星对着墙、放置包被服务端拒（"block is still air"）。
+   *    改成返回候选列表，放置时逐个尝试（配合 lookAt + 短暂等待服务端确认）。
+   */
+  #placeRefs (pos) {
     const b = this.requireBot()
+    const origin = b.entity.position
+    const out = []
     for (const [dx, dy, dz] of [[0, -1, 0], [0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]]) {
       const nb = b.blockAt(new Vec3(pos.x + dx, pos.y + dy, pos.z + dz))
-      if (nb && nb.boundingBox === 'block') return { ref: nb, face: { x: -dx, y: -dy, z: -dz } }
+      if (nb && nb.boundingBox === 'block') {
+        out.push({ ref: nb, face: { x: -dx, y: -dy, z: -dz }, dist: origin.distanceTo(nb.position) })
+      }
     }
-    return null
+    out.sort((a, b) => a.dist - b.dist)
+    return out
   }
+
+  /** 兼容旧调用：返回最优的一个 ref */
+  #placeRef (pos) { return this.#placeRefs(pos)[0] ?? null }
 
   /**
    * 自动寻找放置位置：在 bot 周围 4 格内找一个可放置的空气格，优先面朝向 bot 的那一面。
@@ -2562,8 +2580,8 @@ export class McBot extends EventEmitter {
       const hint = suggestions.length ? ` 可尝试：${suggestions.join('、')}` : ''
       throw new Error(`(${pos.x},${pos.y},${pos.z}) 已被 ${targetBlock.name} 占住，放不进去${hint}——换个位置，或先 mc_act{mode:"break"} 清掉`)
     }
-    let ref = this.#placeRef(pos)
-    if (!ref) {
+    let refs = this.#placeRefs(pos)
+    if (!refs.length) {
       // 悬空：先在自己脚下垫一块，站上去，再放目标（等于"搭高"）
       const below = b.entity.position.floored().offset(0, -1, 0)
       const underFeet = b.blockAt(below)
@@ -2573,18 +2591,34 @@ export class McBot extends EventEmitter {
         await this.#t(b.placeBlock(underFeet, { x: 0, y: 1, z: 0 }), 'place', '垫脚')
         await sleep(250)
       }
-      ref = this.#placeRef(pos)
-      if (!ref) throw new Error('目标位置悬空且脚下没有可依附方块（先走到有方块的地方，或先放一个垫脚方块）')
+      refs = this.#placeRefs(pos)
+      if (!refs.length) throw new Error('目标位置悬空且脚下没有可依附方块（先走到有方块的地方，或先放一个垫脚方块）')
     }
     await this.#t(b.equip(item, 'hand'), 'equip', '手持方块')
-    await this.#t(b.lookAt(ref.ref.position.offset(0.5, 0.5, 0.5), true), 'lookAt', '看向放置面')
-    await this.#t(b.placeBlock(ref.ref, new Vec3(ref.face.x, ref.face.y, ref.face.z)), 'place', '放置方块')
-    await sleep(200)
+
+    // 🔴 2026-11-29 真机修复：旧版只试第一个 ref，而且 lookAt 看的是 ref 的**方块中心**，
+    //    矿道里准星常对着墙 ⇒ 服务端回 "block is still air"。现在逐个 ref 尝试：
+    //    看向 ref 上"朝向目标格那一面"的表面中心（不是方块中心），失败就换下一个面重试。
+    let lastErr = null
+    let ok = false
+    for (const candidate of refs.slice(0, 4)) {
+      try {
+        const facePoint = candidate.ref.position.offset(
+          0.5 + candidate.face.x * 0.5,
+          0.5 + candidate.face.y * 0.5,
+          0.5 + candidate.face.z * 0.5,
+        )
+        await this.#t(b.lookAt(facePoint, true), 'lookAt', '看向放置面')
+        await this.#t(b.placeBlock(candidate.ref, new Vec3(candidate.face.x, candidate.face.y, candidate.face.z)), 'place', '放置方块')
+        await sleep(200)
+        if (b.blockAt(pos)?.name === item.name) { ok = true; break }
+        lastErr = new Error('这一面放置后目标格没变（服务端可能拒了这次放置）')
+      } catch (e) { lastErr = e }
+    }
 
     // 🔴 必须**验证**：旧版不管成没成都是 `placed: item.name` → 真机被投诉的"报假成功"
     //    （mc_build 说 placed，mc_scan 复查一格没放下）
     const now = b.blockAt(pos)?.name ?? null
-    const ok = now === item.name
 
     // 🔴 还要等**服务端**确认这一格（2026-11-25 真机踩到）：
     //    `blockAt` 读的是客户端世界，刚放下的方块是**乐观预测**先出现的；
@@ -2603,6 +2637,7 @@ export class McBot extends EventEmitter {
       held: b.heldItem?.name ?? null,
       ...(ok ? {} : {
         note: `方块**没有出现**（现在那里是 ${now ?? '未加载'}）——服务端可能拒了这次放置`
+          + (lastErr ? `（最后一次尝试：${String(lastErr?.message ?? lastErr).slice(0, 100)}）` : '')
           + '（领地保护 / 权限 / 反作弊 / 失步）。不要当成放成功了。',
       }),
     }
@@ -2723,6 +2758,13 @@ export class McBot extends EventEmitter {
   async giveItem ({ name, count = 1, slot = null } = {}) {
     const b = this.requireBot()
     if (!this.can('give')) throw new Error(this.policyReason('give'))
+    // 🔴 set_creative_slot 只在**服务器真的处于创造模式**时才会被接受（2026-11-29 真机）：
+    //    用户选了"创造"但服务器实际是生存 → 包发出去也没用，还让人以为"自动取物坏了"。
+    //    这里按服务器实际 gameMode 硬拦一层（与 gameMode() 的注释一致）：
+    //    拿不到模式（离线自检的假 bot）时按"创造"放行，避免误伤没填 game 的测试桩。
+    if (this.gameMode() && this.gameMode() !== 'creative' && this.gameMode() !== 'spectator') {
+      throw new Error(`当前服务器实际是 ${this.gameMode()} 模式，set_creative_slot 取物只在创造模式生效——请先挖/合成，或让服务器把你设为创造。`)
+    }
     const itemName = String(name ?? '').trim()
     if (!itemName) throw new Error('要给物品名（如 oak_planks / diamond_sword）')
     const type = b.registry?.itemsByName?.[itemName]
@@ -3008,34 +3050,52 @@ export class McBot extends EventEmitter {
       if (!blocks.length) throw new Error(`半径 ${r} 内找不到 ${want}（换更大的 radius，或先用 mc_scan 看看有什么）`)
     }
 
-    // 🔴 快路径 0：半径 5 格内且视线可达的掉落物实体 → 直接走过去拾取，跳过寻路
-    const pickupDrops = async () => {
-      const drops = Object.values(b.entities).filter((e) =>
-        e.objectType === 'Item' && e.position.distanceTo(b.entity.position) <= 5
-      )
-      let picked = 0
-      for (const drop of drops.slice(0, n)) {
-        if (name && drop.name !== name) continue
-        try {
-          await this.gotoPoint({ x: drop.position.x, y: drop.position.y, z: drop.position.z }, { arrive: 1.5, budget: 5000 })
-          picked++
-        } catch { /* 忽略单个失败 */ }
+    // 🔴 2026-11-29 真机修复："已挖，掉落没进包"是**误报**：挖 stone/iron_ore 实际进包的是
+    //    cobblestone/raw_iron。判定一律用"背包实际增量"（方块名 + 它的掉落物名都算），
+    //    并在每块挖完后主动把附近掉落物捡起来（collectBlock 偶尔会漏）。
+    const gainOf = (before, after, blockName) => countGain(before, after, blockName)
+    const namesOf = (blockName) => dropNamesFor(blockName)
+
+    /** 在 pos 附近找 blockName 对应的掉落物实体，走过去捡；返回捡到的数量 */
+    const sweepDrops = async (pos, blockName, budgetMs = 6000) => {
+      const want = new Set(namesOf(blockName))
+      const before = inventoryCounts(b)
+      // 掉落物不是瞬间出现的（itemDrop 在 dig 完成后几 tick 才到），先短暂等一下
+      for (let t = 0; t < 8; t++) {
+        const near = Object.values(b.entities ?? {}).some((e) =>
+          e?.objectType === 'Item' && want.has(e.name)
+          && e.position.distanceTo(new Vec3(pos.x, pos.y, pos.z)) <= 4
+        )
+        if (near) break
+        await sleep(150)
       }
-      return picked
+      const drops = Object.values(b.entities ?? {}).filter((e) =>
+        e?.objectType === 'Item' && want.has(e.name)
+        && e.position.distanceTo(new Vec3(pos.x, pos.y, pos.z)) <= 4
+      )
+      for (const drop of drops.slice(0, 4)) {
+        try {
+          await this.gotoPoint({ x: drop.position.x, y: drop.position.y, z: drop.position.z },
+            { arrive: 1.5, budget: budgetMs, allowFreeMotion: false })
+        } catch { /* 单个掉落物捡不到就跳过 */ }
+      }
+      return gainOf(before, inventoryCounts(b), blockName)
     }
 
     // 2) 有 collectBlock 插件就走它
     if (b.collectBlock?.collect) {
       const got = []
       for (const blk of blocks.slice(0, n)) {
-        const before = countItem(b, blk.name)
+        const before = inventoryCounts(b)
         try {
           await this.#t(Promise.resolve(b.collectBlock.collect(blk, { ignoreNoPath: true })), 'collect', `采集 ${blk.name}`)
-          const after = countItem(b, blk.name)
-          got.push(after > before ? `+${after - before} ${blk.name}` : `${blk.name}（已挖，掉落没进包）`)
         } catch (e) {
-          got.push(`${blk.name} 失败：${String(e?.message ?? e).slice(0, 120)}`)
+          // 插件超时/无路径不代表没挖到：先看背包有没有增量，再决定是否补捡
         }
+        let gained = gainOf(before, inventoryCounts(b), blk.name)
+        if (gained === 0) gained = await sweepDrops(blk.position, blk.name)
+        const label = gained > 0 ? `+${gained} ${namesOf(blk.name).join('/')}` : `${blk.name}（已挖，但掉落没进包）`
+        got.push(label)
       }
       return { mode: 'collectblock', requested: Math.min(blocks.length, n), done: got, inventory: inventoryCounts(b) }
     }
@@ -3044,6 +3104,7 @@ export class McBot extends EventEmitter {
     const got = []
     for (const blk of blocks.slice(0, n)) {
       const p = { x: blk.position.x, y: blk.position.y, z: blk.position.z }
+      const before = inventoryCounts(b)
       try {
         // 🔴 快路径 1：距离 ≤ 5 格且视线可达 → 直接 goto 到方块旁（arrive=2.5），不走完整寻路
         const dist = b.entity.position.distanceTo(blk.position)
@@ -3053,14 +3114,22 @@ export class McBot extends EventEmitter {
           await this.gotoPoint(p, { arrive: 3, budget: 20_000 })
         }
         const res = await this.breakBlock(p)
-        got.push(res.broken ? `挖掉 ${res.broken}` : `${blk.name} 没挖掉`)
+        let gained = gainOf(before, inventoryCounts(b), blk.name)
+        if (gained === 0 && res.broken) gained = await sweepDrops(p, blk.name)
+        got.push(res.broken
+          ? (gained > 0 ? `挖掉 ${res.broken} → +${gained} ${namesOf(blk.name).join('/')}` : `挖掉 ${res.broken}（掉落没进包）`)
+          : `${blk.name} 没挖掉`)
       } catch (e) {
         // 🔴 寻路失败回退：尝试走到方块正上方 / 同层相邻格
         try {
           const fallbackPos = { x: p.x, y: p.y + 1, z: p.z }
           await this.gotoPoint(fallbackPos, { arrive: 3, budget: 10_000 })
           const res = await this.breakBlock(p)
-          got.push(res.broken ? `挖掉 ${res.broken}（回退成功）` : `${blk.name} 没挖掉`)
+          let gained = gainOf(before, inventoryCounts(b), blk.name)
+          if (gained === 0 && res.broken) gained = await sweepDrops(p, blk.name)
+          got.push(res.broken
+            ? (gained > 0 ? `挖掉 ${res.broken}（回退成功）→ +${gained} ${namesOf(blk.name).join('/')}` : `挖掉 ${res.broken}（回退成功，掉落没进包）`)
+            : `${blk.name} 没挖掉`)
         } catch (e2) {
           got.push(`${blk.name} 失败：${String(e2?.message ?? e2).slice(0, 120)}`)
         }

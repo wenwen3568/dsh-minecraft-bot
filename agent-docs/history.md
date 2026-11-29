@@ -47,6 +47,14 @@
 | N2 | 改状态目录名会让老用户"账户没了/设置全丢" | 老数据在 `$DSH_HOME/dsh_minecraft_bot/`（更早还有 `whale_craft/`） | `migrateLegacyStateDir` 改成按 `['whale_craft','dsh_minecraft_bot']` 顺序迁移，自检覆盖两条；受保护路径正则同时认新老写法 |
 | N3 | 包名 `_`→`-` 后，`npm ci` 因 lock 不同步会先红 | `package-lock.json` 的 `name` 与 `packages[""].name` 还留旧名（连版本号也是 beta.4 的陈旧值） | 同步 lock 的 name 与 version；`check-lock-sync` 在 `npm ci` 之前跑；干净目录 `npm pack → install → import('dsh-minecraft-bot')` 实测通过 |
 
+### A5. 生存功能实测三处（2026-11-29，127.0.0.1:25565 生存服实测报告）
+
+| # | 现象 | 根因 | 修法 |
+| --- | --- | --- | --- |
+| S1 | `mc_collect {stone/iron_ore}` 报告"已挖，掉落没进包"，但背包里其实有 8 cobblestone / raw_iron | `collect()` 用**方块名**（stone）去数背包，而实际掉落物是**另一个物品名**（cobblestone / raw_iron）；`dig()` 的 autoPickup 也用 `drop.name === 方块名` 匹配，永远匹配不上 | 新增 `BLOCK_TO_DROP` / `dropNamesFor` / `countGain`（src/craft.mjs）；采集/挖掘完成一律按"实际掉落物增量"判定；挖完等几 tick 掉落物出现后主动走过去捡（sweepDrops），超时也不再误报"没进包" |
+| S2 | 矿道里 `mc_act{place}` 多次失败："block is still air" / "已被 stone 占住" | `#placeRef` 只返回**第一个**相邻实体方块（常在机器人背后），`lookAt` 又看向它的方块中心 ⇒ 准星对着墙，服务端拒绝放置；旧版只试一面，无重试 | `#placeRefs` 返回所有候选面按距离排序；`placeBlock` 逐个尝试，lookAt 对准"朝向目标格的那一面"的表面中心，首面失败换面重试（≤4）；全失败才明确报错，不再报假成功 |
+| S3 | selfcheck 既有失败"生存模式不自动取物" | `giveItem` 只看用户策略 `can('give')`，没看服务器实际 gameMode；理论上生存服也会发 `set_creative_slot`（协议上无效），且 selfcheck 断言的报错文案对不上 | `giveItem` 增加按服务器实际 gameMode 的硬拦（非创造/旁观模式直接报"需要创造模式"），并放宽 selfcheck 断言匹配两种文案；该既有 ❌ 转为 ✅ |
+
 > 本次只修工作流的**触发/顺序/校验**，没有移动或强推历史 tag，也没有覆盖已有的 Release 产物。
 
 ### A2. 走路/寻路系（2026-11-29，参考 Baritone 优化）
