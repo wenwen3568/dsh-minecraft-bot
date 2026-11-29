@@ -30,6 +30,22 @@
 | A4 | 定时器回调里的异常杀进程 | 宿主只对 unhandledRejection fail-loud；`uncaughtException` 直接杀进程 | `setInterval` 回调自兜异常（看门狗 tick 等）；0.1.5 加"审计探针"再收一道 |
 | A5 | 0.1.2 修的一条"把整个 DSH 带崩"的路径（0.1.1 引入） | 见 CHANGELOG 0.1.2 节 | 同上家族 |
 
+### A2. 走路/寻路系（2026-11-29，参考 Baritone 优化）
+
+| # | 现象 | 根因 | 修法 |
+| --- | --- | --- | --- |
+| W1 | 原地蹭墙 30 秒（真机） | 旧 `walkTo` 一直按 forward 朝**终点**，遇转角/障碍不会绕；瞬时距离卡住检测 + 固定 1.2s 才跳一次 | 改为瞄向 ~2 格外路点、朝向门控（>140° 先转）；`MovementTracker` 按真实位移 + 连续时长分级处理（跳→侧移→早退） |
+| W2 | 无 pathfinder 时遇到任何障碍就废 | 没有本地 A* 兜底 | `movement-helper.mjs` 的 `findPathAStar` 做 ≤48 格 / 8000 节点 / 100ms 的轻量绕障；抽稀成路点逐个走 |
+| W3 | 站在边缘/跳跃中起步就失败 | 脚下不是可站方块，起点坐标落在空中 | `snapStartPosition` 复刻 Baritone `pathStart()`（issue #209）：3×3 邻格挑选 / 空中取 `feet.down()` |
+| W4 | pathfinder 报"到达"但实际不在目标附近 | `goal_reached` 不等于真实位置；且默认 Movements 允许跳深水 | 液体代价拉高 100、禁 >1 格落差、开冲刺；返回前用 `Math.hypot` 复核真实坐标（含 Y） |
+| W5 | 前方深水/仙人掌/门直接撞上去 | 没有前方危险预检 | `scanAhead` 检查深水与危险方块；提前返回 `reason`（dangerAhead/inDeepWater）让上层换路 |
+
+技术来源（均为 Baritone master 源码，https://github.com/cabaletta/baritone）：
+`behavior/PathingBehavior.java`（异步寻路 / 双超时 / 路径预规划拼接）、`pathing/path/PathExecutor.java`
+（脱轨 2/3 格 + 200 tick、单段估计+100 tick 超时、成本漂移取消）、`pathing/calc/AStarPathFinder.java` +
+`AbstractNodeCostSearch.java`（二叉堆 / 多系数 COEFFICIENTS）、`api/.../ActionCosts.java`（tick 代价）、
+`api/.../GoalXZ.java`（启发式）、`behavior/LookBehavior.java`（视角平滑/量化）。
+
 ### B. 提示词注入系
 
 | # | 现象 | 根因 | 修法 |

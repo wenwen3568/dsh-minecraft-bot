@@ -12,7 +12,7 @@
  *   每项 `(ctx) => string`；非空返回值按数组顺序追加到正文末尾。默认空。
  *   ctx = `{ address, account, via, gameMode }`（via: `'manual' | 'lan'`）。
  *
- * 游戏模式（2026-11-28）：ctx.gameMode 是用户在弹窗里选的模式（survival/creative/adventure）。
+ * 游戏模式（2026-11-29）：UI 选择器已移除；ctx.gameMode 默认为 survival，服务端可显式覆盖。
  *   它**一定会**被写成正文里的一行（不是可选的 appender）——AI 一上来就该知道这局按什么玩法干，
  *   否则它会先试 `mc_give` 再被拒，白烧一轮。具体文案见 src/game-modes.mjs 的 `modePromptLine`。
  * ============================================================================

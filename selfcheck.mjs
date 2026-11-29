@@ -348,6 +348,30 @@ console.log('\n--- 工具面（share 移除 / present 接入）---')
     console.log(`  ${/craft: 20_000/.test(coreSrc) && /smelt: 30_000/.test(coreSrc) && /pathfind: 45_000/.test(coreSrc) && /collect: 60_000/.test(coreSrc) ? '✅' : '❌'} 🔴 合成/冶炼/寻路/采集都有超时基线（铁律 3：不能永不 settle）`)
     console.log(`  ${/equipForBlock/.test(coreSrc) ? '✅' : '❌'} mc_dig 用 mineflayer-tool 选**最合适**的工具（没有则退回 harvestTools 兜底）`)
     console.log(`  ${/gotoPoint/.test(coreSrc) && /pathfinder→walk/.test(coreSrc) ? '✅' : '❌'} 走路有 pathfinder 就真寻路，失败/没装就降级内置走路`)
+    // 2026-11-29：参考 Baritone 的寻路/走路机制优化（movement-helper + walkTo/gotoPoint）
+    {
+      const M = await import('./src/movement-helper.mjs')
+      const okCosts = M.COST_INF === 1_000_000 && Math.abs(M.COSTS.WALK_ONE_BLOCK - 4.633) < 0.01 &&
+        Math.abs(M.COSTS.SPRINT_ONE_BLOCK - 3.564) < 0.01 && M.COSTS.SPRINT_ONE_BLOCK < M.COSTS.WALK_ONE_BLOCK
+      console.log(`  ${okCosts ? '✅' : '❌'} Baritone tick 代价常量：COST_INF=1e6 / 走路4.633 / 冲刺3.564（冲刺比走路便宜）`)
+      const heap = new M.MinHeap()
+      for (const v of [5, 1, 4, 2, 3]) heap.push({ f: v })
+      const popped = []
+      while (!heap.isEmpty()) popped.push(heap.pop().f)
+      console.log(`  ${popped.join(',') === '1,2,3,4,5' ? '✅' : '❌'} 二叉最小堆（Baritone BinaryHeapOpenSet 同款 f 排序）`)
+      const path = M.findPathAStar({
+        start: { x: 0, y: 0, z: 0 }, goal: { x: 3, y: 0, z: 0 },
+        neighbors: (n) => [{ pos: { x: n.x + 1, y: n.y, z: n.z }, cost: 1 }],
+      })
+      console.log(`  ${path.found && path.path.length === 4 && !path.truncated ? '✅' : '❌'} 轻量 A*：八方向启发式能算出完整格子路径（无 pathfinder 时兜底绕障）`)
+      const t = new M.MovementTracker({ stuckMs: 100 })
+      const p0 = { x: 1, y: 0, z: 1 }
+      const a1 = t.update(p0, [], 100)
+      const a2 = t.update({ ...p0 }, [], 400)
+      console.log(`  ${!a1.stuck && a2.stuck && a2.stuckLevel >= 2 ? '✅' : '❌'} 卡住检测按"真实位移 + 连续时长"分级（原地不动才升级，不是瞬时距离）`)
+      console.log(`  ${/snapStartPosition/.test(coreSrc) && /waypoints/.test(coreSrc) && /MovementTracker/.test(coreSrc) && /generateMoveInputs/.test(coreSrc) ? '✅' : '❌'} walkTo 用起点吸附 + A* 路点 + 朝向门控 + tick 级卡住检测`)
+      console.log(`  ${/liquidCost = 100/.test(coreSrc) && /allowSprinting/.test(coreSrc) && /arrived = Boolean/.test(coreSrc) ? '✅' : '❌'} gotoPoint 调低液体/冲刺代价护栏 + 报到达前复核真实坐标`)
+    }
   }
   // 2026-10-05：新增观察工具 + 诊断工具改名进 mc_debug_*
   console.log(`  ${tools.has('mc_context') && tools.has('mc_players') ? '✅' : '❌'} 新增观察工具 mc_context / mc_players`)

@@ -22,6 +22,7 @@ import { offlineUuid, dashUuid } from './accounts.mjs'
 import { supportedRange, isVersionSupported } from './mcversion.mjs'
 import { attachPlugins, hasPlugin, pluginStatus, pluginAvailability, autoEatControl } from './plugins.mjs'
 import { craftItem, craftPlan, listRecipes, findCraftingTable, countItem, inventoryCounts, pickFuel, CRAFTING_TABLE, FURNACE_NAMES } from './craft.mjs'
+import { COST_INF, COSTS, COEFFICIENTS, MIN_DIST_PATH, MinHeap, MovementTracker, findPathAStar, avoidWalkingInto, calculateMoveCost, canWalkThrough, canWalkOn, canPlaceAgainst, findPlacePosition, generateMoveInputs, isStuck, isWater, isLava, isClimbable, snapStartPosition, scanAhead, octileDistance } from './movement-helper.mjs'
 import { EventEmitter } from 'node:events'
 import { createRequire } from 'node:module'
 import { writeFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, appendFileSync } from 'node:fs'
@@ -1655,64 +1656,160 @@ export class McBot extends EventEmitter {
     return t
   }
 
+  /**
+   * Baritone 风格内置走路（无 pathfinder 时的兜底，也是 fly→walk 的兜底）。
+   *
+   * 相比旧的"一直按 forward + 卡住就跳"，本版移植了 Baritone 的四条关键机制：
+   *   ① **目标吸附**：脚下不是可站方块（站边缘/跳跃中）时，用 pathStart() 的思路
+   *      选一个相邻可站格作为逻辑目标，避免朝一个走不到的点蹭墙；
+   *   ② **看前方而不是看终点**：瞄向 ~2 格外的 waypoint，转角不会画大弧撞墙；
+   *   ③ **朝向门控**（MovementState）：角度差 >140° 先转身再走，避免倒着撞；
+   *   ④ **tick 级进度/卡住检测**（MovementTracker）：只有真实位移才刷新进度，
+   *      卡住分三级升级（跳 → 侧移绕障 → 提前放弃），不白耗 30 秒预算；
+   *      同时按 PathExecutor 思路检测"连续偏离路径"，发现被推走/传送就早停。
+   */
   async walkTo (target, { arrive = 1.6, budget = this.cfg.moveBudgetMs } = {}) {
     const b = this.requireBot()
     const t0 = Date.now()
-    let last = b.entity.position.clone()
-    let lastProgress = Date.now()
-    let jumpUntil = 0
-    const floorAt = (x, z) => {
-      const base = Math.floor(b.entity.position.y)
-      for (let dy = 3; dy >= -4; dy--) {
-        const blk = b.blockAt(new Vec3(Math.floor(x), base + dy, Math.floor(z)))
-        if (blk && blk.boundingBox === 'block') return base + dy + 1
+    const startPos = b.entity.position.clone()
+    // ① 目标吸附：目标点若落在墙上/坑里，退一步找可站的邻格
+    const dest = snapStartPosition(b, new Vec3(target.x, target.y, target.z), { onGround: true }) ||
+      { x: Math.floor(target.x), y: Math.floor(target.y), z: Math.floor(target.z) }
+    // 起点吸附：正好站在方块边缘/跳跃中时，用可站邻格作为"当前所在格"参考
+    const startCell = snapStartPosition(b, startPos, { onGround: Boolean(b.entity.onGround) })
+
+    // ①b 轻量 A* 绕障：没有 pathfinder 时用纯 JS A* 算格子路径（Baritone 的"部分路径"思路）。
+    //     仅算 ≤48 格、≤8000 节点、≤100ms；失败就退回直线，不拖慢工具。
+    let waypoints = []
+    let waypointIdx = 0
+    try {
+      if (Math.hypot(dest.x - startPos.x, dest.z - startPos.z) <= 48) {
+        const neighbors = (node) => {
+          const out = []
+          for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const x = node.x + dx; const z = node.z + dz; const y = node.y
+            const head = b.blockAt(new Vec3(x, y + 1, z))
+            const body = b.blockAt(new Vec3(x, y + 2, z))
+            const foot = b.blockAt(new Vec3(x, y - 1, z))
+            if (head && !canWalkThrough(head)) continue
+            if (body && !canWalkThrough(body)) continue
+            if (!canWalkOn(foot) && !isClimbable(head)) continue
+            if (avoidWalkingInto(head) || avoidWalkingInto(body)) continue
+            const dy = canWalkOn(b.blockAt(new Vec3(x, y, z))) ? 1 : 0
+            out.push({ pos: { x, y: y + dy, z }, cost: COSTS.WALK_ONE_BLOCK + (dy > 0 ? COSTS.JUMP_ONE_BLOCK : 0) })
+          }
+          return out
+        }
+        const astar = findPathAStar({
+          start: startCell || { x: Math.floor(startPos.x), y: Math.floor(startPos.y), z: Math.floor(startPos.z) },
+          goal: dest, neighbors, maxNodes: 8000, timeoutMs: 100,
+        })
+        if (astar.found && astar.path.length > 2) {
+          // 抽稀成路点（每 2 格一个 + 终点），走的时候用中心点
+          waypoints = astar.path.filter((_, i) => i % 2 === 0 || i === astar.path.length - 1)
+            .map((p) => ({ x: p.x + 0.5, y: p.y, z: p.z + 0.5 }))
+          waypointIdx = 1
+        }
       }
-      return null
+    } catch { /* A* 失败就退回直线走 */ }
+
+    // 用"到当前线段的距离"判脱轨（而非端点点距，否则半路必判脱轨）
+    const lineRef = startCell || { x: startPos.x, y: startPos.y, z: startPos.z }
+    const tracker = new MovementTracker({ stuckMs: 1200, awayMs: 10000 })
+    let jumpUntil = 0
+    let sidestepUntil = 0
+    let sidestepDir = 1
+    let stuckAttempts = 0
+    let sprinting = false
+    const release = () => {
+      for (const k of ['forward', 'jump', 'back', 'left', 'right', 'sprint', 'sneak']) b.setControlState(k, false)
+      sprinting = false
     }
-    b.setControlState('forward', true)     // ⚠️ 一直按住
     try {
       while (Date.now() - t0 < budget) {
         if (this.abortSignal?.aborted) throw abortError('走路', this.abortSignal)
         const pos = b.entity.position
-        const dx = target.x - pos.x, dy = target.y - pos.y, dz = target.z - pos.z
-        const horiz = Math.hypot(dx, dz)
-        if (horiz <= arrive && Math.abs(dy) <= 1.5) return { arrived: true, position: { x: Math.floor(pos.x), y: Math.floor(pos.y), z: Math.floor(pos.z) }, ms: Date.now() - t0 }
-        await this.#t(b.lookAt(new Vec3(target.x, target.y + 1.6, target.z), true), 'lookAt', '走路转向')
-        const aheadFloor = floorAt(pos.x + (dx / (horiz || 1)) * 0.9, pos.z + (dz / (horiz || 1)) * 0.9)
-        const needClimb = dy > 0.9 || (aheadFloor !== null && aheadFloor > pos.y + 0.6)
-        const inLiquid = Boolean(b.entity.isInWater || b.entity.isInLava)
-
-        // 🔴 检测前方是否为深水（水深 > 1 格）：若是则判定为"阻挡"并触发跳跃/改向
-        const aheadX = pos.x + (dx / (horiz || 1)) * 1.2
-        const aheadZ = pos.z + (dz / (horiz || 1)) * 1.2
-        let deepWater = false
-        if (!inLiquid) {
-          const waterDepth = (() => {
-            const baseY = Math.floor(pos.y)
-            for (let dy = 0; dy >= -3; dy--) {
-              const blk = b.blockAt(new Vec3(Math.floor(aheadX), baseY + dy, Math.floor(aheadZ)))
-              if (!blk) continue
-              if (blk.name === 'water' || blk.name === 'lava') return -dy + 1
-              if (blk.boundingBox === 'block') return 0
-            }
-            return 0
-          })()
-          deepWater = waterDepth > 1
+        // ①b 路点推进：走到 A* 路点（1.2 格内）就切下一个；走完再直奔目标
+        while (waypointIdx < waypoints.length &&
+               Math.hypot(pos.x - waypoints[waypointIdx].x, pos.z - waypoints[waypointIdx].z) <= 1.2) {
+          waypointIdx++
+          tracker.reset()  // 换段 = 新的一段 movement，重置卡住计数（Baritone onChangeInPathPosition）
         }
-        if ((needClimb || inLiquid || deepWater) && Date.now() > jumpUntil) { b.setControlState('jump', true); jumpUntil = Date.now() + (inLiquid || deepWater ? 600 : 450) }
+        const aim = waypointIdx < waypoints.length ? waypoints[waypointIdx] : dest
+        const aimLineRef = waypointIdx > 0 && waypointIdx <= waypoints.length ? waypoints[waypointIdx - 1] : lineRef
+        const dx = aim.x - pos.x, dy = aim.y - pos.y, dz = aim.z - pos.z
+        const horiz = Math.hypot(dx, dz)
+        const atDest = Math.hypot(pos.x - dest.x, pos.z - dest.z) <= arrive && Math.abs(pos.y - dest.y) <= 1.5
+        if (atDest && waypointIdx >= waypoints.length) {
+          release()
+          return { arrived: true, position: { x: Math.floor(pos.x), y: Math.floor(pos.y), z: Math.floor(pos.z) }, ms: Date.now() - t0 }
+        }
+
+        // ② 瞄向 ~2 格外的 waypoint（Baritone 的"一段一段走"），而不是终点
+        const lookAhead = Math.min(2, Math.max(1, horiz - arrive))
+        const wp = {
+          x: pos.x + (dx / (horiz || 1)) * lookAhead,
+          y: pos.y + Math.max(-1, Math.min(1, dy)),
+          z: pos.z + (dz / (horiz || 1)) * lookAhead,
+        }
+        const inputs = generateMoveInputs(b, pos, wp, { sprint: this.can('fly') !== false })
+        // ③ 朝向门控：先转再走（Baritone MovementState + LookBehavior 平滑）
+        await this.#t(b.lookAt(new Vec3(wp.x, wp.y + 1.6, wp.z), true), 'lookAt', '走路转向')
+        b.setControlState('forward', inputs.forward)
+        b.setControlState('back', false)
+        const wantSprint = Boolean(inputs.sprint && !b.entity.isInWater && !b.entity.isInLava)
+        if (wantSprint !== sprinting) { b.setControlState('sprint', wantSprint); sprinting = wantSprint }
+
+        // 前方 0.9 格预检：台阶/深水/危险方块/障碍（Baritone MovementHelper）
+        const ahead = scanAhead(b, pos, { x: dx, z: dz }, { distance: 0.9 })
+        const inLiquid = Boolean(b.entity.isInWater || b.entity.isInLava)
+        const needClimb = dy > 0.9 || ahead.needClimb
+        if ((needClimb || inLiquid || ahead.deepWater) && Date.now() > jumpUntil) {
+          b.setControlState('jump', true)
+          jumpUntil = Date.now() + (inLiquid || ahead.deepWater ? 600 : 450)
+        }
         if (Date.now() > jumpUntil) b.setControlState('jump', false)
-        if (pos.distanceTo(last) > 0.25) { last = pos.clone(); lastProgress = Date.now() }
-        else if (Date.now() - lastProgress > 1200) {
-          b.setControlState('jump', true); await sleep(350); b.setControlState('jump', false)
-          lastProgress = Date.now(); last = b.entity.position.clone()
+
+        // ④ tick 级进度/卡住/脱轨检测（PathExecutor 的 ticksAway 思路）
+        //    直线兜底没有中间 waypoint：把"线段上离自己最近的点"喂给检测器，
+        //    这样只有被推离直线 >2 格（持续 10 秒）或 >3 格（立刻）才算脱轨。
+        const seg = { x: aim.x - aimLineRef.x, z: aim.z - aimLineRef.z }
+        const segLen2 = seg.x * seg.x + seg.z * seg.z || 1
+        const tLine = Math.max(0, Math.min(1, ((pos.x - aimLineRef.x) * seg.x + (pos.z - aimLineRef.z) * seg.z) / segLen2))
+        const closestOnLine = { x: aimLineRef.x + seg.x * tLine, y: pos.y, z: aimLineRef.z + seg.z * tLine }
+        const st = tracker.update(pos, [closestOnLine], Date.now())
+        if (st.farOffPath) { release(); return { arrived: false, reason: 'offPath', position: { x: Math.floor(pos.x), y: Math.floor(pos.y), z: Math.floor(pos.z) }, ms: Date.now() - t0, remaining: Number(horiz.toFixed(2)) } }
+        if (st.offPath) { release(); return { arrived: false, reason: 'offPath', position: { x: Math.floor(pos.x), y: Math.floor(pos.y), z: Math.floor(pos.z) }, ms: Date.now() - t0, remaining: Number(horiz.toFixed(2)) } }
+        if (st.stuck) {
+          if (stuckAttempts >= 3) { release(); return { arrived: false, reason: 'stuck', position: { x: Math.floor(pos.x), y: Math.floor(pos.y), z: Math.floor(pos.z) }, ms: Date.now() - t0, remaining: Number(horiz.toFixed(2)) } }
+          if (stuckAttempts === 0) {
+            // 一级：跳一下（老办法，对台阶/浅坎有效）
+            b.setControlState('jump', true); await sleep(350); b.setControlState('jump', false)
+          } else {
+            // 二级：侧移绕障（Baritone 遇阻会选其他 movement，这里用交替侧移近似）
+            sidestepDir = -sidestepDir
+            b.setControlState('forward', false)
+            b.setControlState(sidestepDir > 0 ? 'right' : 'left', true)
+            sidestepUntil = Date.now() + 500
+            await sleep(500)
+            b.setControlState('left', false); b.setControlState('right', false)
+          }
+          stuckAttempts++
+          tracker.progressAt = Date.now()
+        }
+        if (Date.now() < sidestepUntil) { await sleep(100); continue }
+        // 前方危险方块（仙人掌/岩浆/火）：立刻停；普通阻挡交给卡住检测分级处理
+        // （目标点本身常是实心方块，不能一看到 block 就报 blockedAhead 误退出）
+        if (ahead.dangerous && !inLiquid) {
+          release()
+          return { arrived: false, reason: 'dangerAhead', position: { x: Math.floor(pos.x), y: Math.floor(pos.y), z: Math.floor(pos.z) }, ms: Date.now() - t0, remaining: Number(horiz.toFixed(2)) }
         }
         await sleep(120)
       }
       const end = b.entity.position
-      // 🔴 超时返回时带上原因：区分"进水"、"卡墙"、"预算耗尽"
-      let reason = 'timeout'
-      if (b.entity.isInWater) reason = 'inDeepWater'
-      else if (pos.distanceTo(last) < 0.1) reason = 'stuck'
+      release()
+      const reason = b.entity.isInWater ? 'inDeepWater'
+        : Math.hypot(end.x - tracker.last.x, end.z - tracker.last.z) < 0.1 ? 'stuck' : 'timeout'
       return {
         arrived: false,
         position: { x: Math.floor(end.x), y: Math.floor(end.y), z: Math.floor(end.z) },
@@ -1721,7 +1818,7 @@ export class McBot extends EventEmitter {
         reason,
       }
     } finally {
-      for (const k of ['forward', 'jump', 'back', 'left', 'right']) b.setControlState(k, false)
+      release()
     }
   }
 
@@ -1781,28 +1878,38 @@ export class McBot extends EventEmitter {
         const { GoalNear } = goalsMod
         try {
           const movements = new (goalsMod.Movements ?? Object)(b)
-          // 🔴 禁止进入深水（depth > 1）：把液体代价拉高、禁止大跨度落水
-          movements.liquidCost = 100          // 水/岩浆代价极高，寻路会绕开
-          movements.maxDropDown = 1           // 禁止跳下 >1 格的落差（避免跳进深水/深坑）
-          movements.allowFreeMotion = false   // 关闭自由飞行模式（防误入水）
+          // 🔴 Baritone 风格代价护栏：把危险地形变成"不可达"，让 A* 主动绕路，
+          //    而不是走一半再靠 walkTo 硬撞（2026-11 真机反复蹭墙的根因）。
+          movements.liquidCost = 100            // 水/岩浆代价极高（Baritone: 走水 9.09 tick vs 走路 4.63）
+          movements.maxDropDown = 1             // 禁止跳下 >1 格（避免深坑/深水）
+          movements.allowFreeMotion = false     // 关闭自由飞行模式（防误入水）
+          if ('allowSprinting' in movements) movements.allowSprinting = true // Baritone SPRINT_ONE_BLOCK=3.56 < WALK=4.63
           b.pathfinder.setMovements(movements)
         } catch { /* 老版本没有 Movements 导出也不致命 */ }
-        const goal = new GoalNear(dest.x, dest.y, dest.z, Math.max(Math.floor(arrive), 1))
+        // 目标同样做吸附：落在墙里的坐标不要硬找一条走不到的路
+        const goalCell = snapStartPosition(b, new Vec3(dest.x, dest.y, dest.z), { onGround: true }) || dest
+        const startCell = snapStartPosition(b, b.entity.position, { onGround: Boolean(b.entity.onGround) })
+        const goal = new GoalNear(goalCell.x, goalCell.y, goalCell.z, Math.max(Math.floor(arrive), 1))
         try {
+          // 🔴 pathfinder.goto 靠内部 tick 推进，永不 settle 时会一直重算；超时必须套 #t。
+          //    与 Baritone PathingBehavior 一样：算不出来就放弃这条路径，降级而不是死等。
           await this.#t(Promise.resolve(b.pathfinder.goto(goal)), 'pathfind', `寻路到 (${dest.x},${dest.y},${dest.z})`)
         } catch (e) {
           // 寻路失败要**降级**而不是整个工具失败（很多服有领地/边界，pathfinder 会报 "No path"）
           const fell = await this.walkTo(dest, { arrive: Math.max(arrive, 1.6), budget: Math.min(budget, 25_000) }).catch(() => null)
           return {
             mode: 'pathfinder→walk', pathfindingFailed: String(e?.message ?? e).slice(0, 200),
+            startCell, goalCell,
             ...(fell ?? { arrived: false, position: this.position }),
           }
         }
         const p = this.position
+        // 🔴 报"到达"前复核真实位置（Baritone 也会检查 goal.isInGoal(playerFeet)）：
+        //    pathfinder 的 goal_reached 事件不等于真的站在目标附近。
+        const arrived = Boolean(p && Math.hypot(p.x - dest.x, p.z - dest.z) <= arrive + 2 && Math.abs(p.y - dest.y) <= 3)
         return {
-          mode: 'pathfinder',
-          arrived: Boolean(p && Math.hypot(p.x - dest.x, p.z - dest.z) <= arrive + 2),
-          position: p, ms: Date.now() - t0,
+          mode: 'pathfinder', arrived, position: p, ms: Date.now() - t0,
+          ...(startCell ? { startCell } : {}),
         }
       }
     }

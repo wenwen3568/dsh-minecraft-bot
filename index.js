@@ -1647,7 +1647,7 @@ export function apply(ctx, rawConfig) {
       const view = acc ? accounts.view(acc) : null
       const accountLabel = view ? `${view.name} (id: ${view.innerID})` : '(默认账户)'
       const asUser = body.asUser === true
-      // 游戏模式：弹窗里的选择器给过来的（没给/认不出来 → 默认生存）。
+      // 游戏模式：UI 选择器已移除；默认生存，服务端显式传 gameMode 时仍认。
       // ⚠️ 只是**用户意图**，真正的能力门控还要和服务器实际模式取严（见 src/game-modes.mjs）。
       const gameMode = normalizeGameMode(body.gameMode) ?? DEFAULT_GAME_MODE
       // 记到会话上：mc_connect 会把服务器实际模式读出来，两者一起决定门控

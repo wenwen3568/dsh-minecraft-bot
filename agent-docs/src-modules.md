@@ -34,10 +34,33 @@
   - ⚠️ **core 没有 `heartbeat` 事件** —— 心跳是看门狗配置项，靠 `stats.lastEventAt` 判。
 - **聊天识别**（`wireChatEvents`/`#playerChatFrom`）：`player_chat` 包（签名）直接处理；`message` 事件里 `position==='chat'` 跳过防重复；`game_info` 必 system；其余先试玩家聊天判据（`chat.type.text` / `chat.type.team.*` / `commands.message.display.incoming` / 兜底渲染形状正则 `<who> text`）——覆盖"被服务端塞进 system 位置的玩家聊天"。
 - **按键上报兼容层（`player_input`，为 26.2 加的）已于 2026-10-02 整体移除**：上游还连不了 26.2（mineflayer 4.39.0 的 testedVersions 只到 26.1；minecraft-data 3.117.0 只有元数据、无数据目录），半吊子支持先撤。将来重建**必须**沿用"先查后发"护栏——教训见 [history.md](history.md)（protodef 对未知包名不报错，写出 `02 00 00` 会被服务端当 `accept_teleportation` → 秒踢）。
-- **动作方法**（全部经 `#t()` 超时包装，超时/中断自动松 7 个控制位）：`walkTo`（arrive 1.6、|dy|≤1.5、一直按 forward、1.2s 无进展跳）、`flyTo`（仅创造，finally 必 `stopFlying` 恢复重力）、`dig`（自动换收割工具）、`placeBlock`（判据链：选块→缺货自动给→距离>5.5 直接抛"够不着"→目标必须 `canPlaceInto`（boundingBox 'empty'，水/岩浆/草花可放）→ 找 6 邻域参照→**复验 `blockAt` 才报 placed**）、`breakBlock`（复验 `now!==name` 才报 broken）、`build`、`giveItem`（协议级 `creative.setInventorySlot`）、`clearInventory`、`useBlock`、`attack`、`tossItem`、`runSequence`（≤64 步，见工具表）、`command`（必须 `/` 开头，带 allow 回调）、`chatSay`。
+- **动作方法**（全部经 `#t()` 超时包装，超时/中断自动松 7 个控制位）：`walkTo`（arrive 1.6、|dy|≤1.5；2026-11-29 起按 Baritone 机制重写：起点/目标吸附、前方 2 格路点、朝向门控、tick 级卡住分级、脱轨早停、内置轻量 A* 绕障——详见 §1b）、`flyTo`（仅创造，finally 必 `stopFlying` 恢复重力）、`dig`（自动换收割工具）、`placeBlock`（判据链：选块→缺货自动给→距离>5.5 直接抛"够不着"→目标必须 `canPlaceInto`（boundingBox 'empty'，水/岩浆/草花可放）→ 找 6 邻域参照→**复验 `blockAt` 才报 placed**）、`breakBlock`（复验 `now!==name` 才报 broken）、`build`、`giveItem`（协议级 `creative.setInventorySlot`）、`clearInventory`、`useBlock`、`attack`、`tossItem`、`runSequence`（≤64 步，见工具表）、`command`（必须 `/` 开头，带 allow 回调）、`chatSay`。
 - **观察**：`scan` / `heightmap`（R≤96）/ `mapImage`（RGBA，白框标自己）/ `entities` / `inventory` / `waitForChunks`（默认 20s；`blockAt` 脚下出现即算到）/ `status()`（含 ghost 特判）/ `connectionView()`（只出 host/port/**version**，不带账号）/ `context({survival})`（游戏上下文）/ `players()`（tab 名/档案名/uuid）/ `heightGrid·heightImage·heightGlyphs`（mc_height 高度/地势图；`surfaceY` 单列地表 Y）。
 - **错误纪律**：`#reportError` 是唯一错误上报口 —— 记 lastError+日志，**仅在有 listener 时才 emit('error')**（EventEmitter 无监听者 emit('error') 会 throw，曾把整个 DSH 带走）。
 - 不变量：`setInterval` 回调必须自兜异常（宿主只对 `unhandledRejection` fail-loud，`uncaughtException` **直接杀进程**）；`_selfMovingAt` 用于把自走/自飞从 teleport/pushed 误判中排除（3s 窗口）。
+
+## 1b. `src/movement-helper.mjs` —— Baritone 风格移动判定（2026-11-29）
+
+> 参考 [Baritone](https://github.com/cabaletta/baritone) 源码改写的**纯函数**模块（不依赖 DSH / 不依赖 mineflayer 实例内部），
+> 由 `core.mjs` 的 `walkTo` / `gotoPoint` 消费；自检里直接 import 做单测。
+
+- **代价体系**（对齐 Baritone `ActionCosts`，单位 tick）：`COST_INF=1e6`；走路 4.633 / 冲刺 3.564（倍率 0.769）/
+  水中 9.091 / 潜行 15.385 / 上梯 8.511 / 下梯 6.667 / 跳跃 2.79 / 放置≈20；`fallCost()` 复刻
+  `distanceToTicks` 的自由落体反解。**冲刺必须比走路便宜**——否则 A* 永远不会选冲刺。
+- **方块判定**：`canWalkThrough/canWalkOn/canPlaceAgainst/avoidWalkingInto`，名称关键词缓存上限 4096；
+  关着的门/栅栏门/活板门、仙人掌/岩浆块/岩浆/蛛网/岩浆块一律阻挡；液体返回 `'maybe'` 交给上层决定。
+- **启发式**：`octileDistance / goalHeuristic` = 勾股+曼哈顿混合（Baritone `GoalXZ.calculate`），
+  比纯曼哈顿更接近可对角行走的最短距离。
+- **`MinHeap`**：手写二叉最小堆，按 `f=g+h` 排序（对应 Baritone `BinaryHeapOpenSet`）。
+- **`findPathAStar({start,goal,neighbors,maxNodes,timeoutMs})`**：简化 A*（无 decrease-key；重复入堆时靠
+  `best` map 跳过旧节点），返回 `{found,path,nodes,truncated}`；`walkTo` 用它做 ≤48 格兜底绕障 (8000 节点/100ms)。
+- **`snapStartPosition`**：Baritone `pathStart()` 的 issue #209 修法——脚下不可站时从 3×3 里挑
+  "可站+身体可通过+离真实位置近"的邻格；跳跃中则取 `feet.down()`。
+- **`scanAhead`**：前方 0.9 格的地面/深水/危险/障碍预检（对应 Baritone `MovementHelper`）。
+- **`generateMoveInputs`**：yaw 指向目标、>140° 先转身再走（避免倒着撞墙），远距才冲刺。
+- **`MovementTracker`**：Baritone `PathExecutor` 风格的 tick 级进度/卡住/脱轨状态机——
+  只有真实位移 (>0.15 格) 才刷新 progress；卡住按连续时长分级；偏离路径 >2 格累计 10 秒或 >3 格立即判脱轨。
+  注意 `walkTo` 是直线兜底，喂给 tracker 的是"线段上离自己最近的点"，所以只有被推离直线才报脱轨。
 
 ## 2. `src/wait.mjs` —— waitForEvents
 

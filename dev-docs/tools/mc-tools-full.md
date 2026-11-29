@@ -572,6 +572,11 @@ format，为chars时用字符模拟高度； 为image时返回分层设色等高
 - mode: **string** walk 走过去（自动避障 / 游泳）/ fly 创造模式直飞（创造模式默认）/ jump 原地跳一下（爬台阶 / 脱困）
 - budgetMs: **number** walk 的最长时间（默认 40000，上限 90000）
 
+> 实现说明（2026-11-29）：`walk` 在装了 pathfinder 时走真寻路（绕障/上下坡）；没装时也不是"直线硬撞"——
+> 会先吸附到可站立格子，朝前方约 2 格的转折点走（转角不画大弧），并对卡住/深水/仙人掌/关闭的门做分级处理，
+> 小范围（≤48 格）还会用内置轻量 A* 绕障。返回的 `reason`（`stuck` / `offPath` / `dangerAhead` / `inDeepWater` / `timeout`）
+> 说明没走到的原因。机制细节见 [`agent-docs/src-modules.md`](../../agent-docs/src-modules.md) 的 movement-helper 一节。
+
 **返回**
 
 `已{{走到 | 飞到 | 跳起}} {{x}},{{y}},{{z}}{{，用时 {{ms}}ms}}`
