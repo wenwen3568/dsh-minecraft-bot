@@ -29,15 +29,16 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
           cache: npm
-      - name: 装依赖（mineflayer 是插件的直接依赖，会被真拉下来）
-        run: npm ci --no-audit --no-fund
       - name: lock 与 package.json 必须同步
         # 2026-11 真事：加了五个 optionalDependencies 却没重生成 lock，
         # `npm ci` 直接 EUSAGE 失败，而报错只写 "Missing: xxx from lock file"，
-        # 看不出是"忘了跑 npm install"。这里先单独判定，给出明确指引。
+        # 看不出是"忘了跑 npm install"。🔴 **必须排在 npm ci 之前**：
+        # 放在后面时 npm ci 一红，这步根本不会执行，指引永远看不到（历史失败就是这样）。
         # ⚠️ 用 node 脚本而不是内联 shell：Windows runner 默认 PowerShell，
         #    bash 的 `set -euo pipefail` 在那儿会直接把这步搞红。
         run: node tools/check-lock-sync.mjs
+      - name: 装依赖（mineflayer 是插件的直接依赖，会被真拉下来）
+        run: npm ci --no-audit --no-fund
       - name: 语法 + 动态 import + 私有字段一致性
         run: node tools/check-core.mjs
       - name: 离线回归套件（280+ 断言，不需要 MC 服务器、不连网）
@@ -52,6 +53,7 @@ jobs:
         with:
           node-version: '22'
           cache: npm
+      - run: node tools/check-lock-sync.mjs
       - run: npm ci --no-audit --no-fund
       - name: 发布前必须全绿
         run: node tools/check-core.mjs && node selfcheck.mjs
