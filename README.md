@@ -64,12 +64,6 @@
 
 ---
 
-
-
-### DSH 插件管理
-
-在 DSH 主界面找到“插件”，点击打开插件页面，点击“添加插件”按钮，在输入框中输入 `dsh-minecraft-bot@^0.2.0-beta.5`，点击安装。
-
 ### 安装
 
 本插件的 github 地址为 https://github.com/wenwen3568/dsh-minecraft-bot ，npm 包名为 `dsh-minecraft-bot`。
