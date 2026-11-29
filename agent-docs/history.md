@@ -30,6 +30,17 @@
 | A4 | 定时器回调里的异常杀进程 | 宿主只对 unhandledRejection fail-loud；`uncaughtException` 直接杀进程 | `setInterval` 回调自兜异常（看门狗 tick 等）；0.1.5 加"审计探针"再收一道 |
 | A5 | 0.1.2 修的一条"把整个 DSH 带崩"的路径（0.1.1 引入） | 见 CHANGELOG 0.1.2 节 | 同上家族 |
 
+### A3. CI / 发版工作流红叉（2026-11-29）
+
+| # | 现象 | 根因 | 修法 |
+| --- | --- | --- | --- |
+| C-I1 | 历史 CI 在 `npm ci` 红，lock 同步指引看不到 | `check-lock-sync` 被排在 `npm ci` 后面，ci 先红就不执行后面的指引 | 两步对调；package job 同样先查 lock |
+| C-I2 | `v0.2.0-beta.7` tag 的 Release workflow 红叉 | tag 提交了，但 `package.json` 还是 beta.6、CHANGELOG 也没有该版本节 | tag 推送仍严格校验；手动触发按 `package.json` 版本；CHANGELOG 缺节提前报错 |
+| C-I3 | `workflow_dispatch` 手动触发 Release 必红 | `GITHUB_REF_NAME=main` 被当成版本号 | 非 tag 触发时用 `package.json` 版本当 tag |
+| C-I4 | 补发 Release 时 `gh release create` 撞已存在 | 没有清理旧 Release | 建之前先 `gh release delete --yes` |
+
+> 本次只修工作流的**触发/顺序/校验**，没有移动或强推历史 tag，也没有覆盖已有的 Release 产物。
+
 ### A2. 走路/寻路系（2026-11-29，参考 Baritone 优化）
 
 | # | 现象 | 根因 | 修法 |
