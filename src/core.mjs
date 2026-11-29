@@ -196,6 +196,26 @@ const isAir = (n) => n === 'air' || n === 'cave_air' || n === 'void_air'
 const isLiquid = (n) => n === 'water' || n === 'lava' || /_water$|_lava$/.test(String(n ?? ''))
 
 /**
+ * 把工具参数里的坐标**规范化**成有限数字；字符串数字（如 LLM 传的 "20"）也算。
+ * 🔴 2026-11-29 真机事故：模型给 mc_act{place,x:"-283",y:"58",z:"-485"} 这类**字符串坐标**时，
+ *    `Number.isFinite("−283")` = false ⇒ placeBlock 判定"没给坐标"，走自动定位在玩家脚下放方块，
+ *    然后报 "block is still air"。用户看到的就是"忽略了坐标、在我脚下放"。
+ *    所有坐标入口统一先过这一个函数。
+ * @param {unknown} v
+ * @returns {number|null} 有限数字，或 null（真没给 / 非法）
+ */
+export function coordNumber (v) {
+  if (v === null || v === undefined || v === '') return null
+  const n = typeof v === 'number' ? v : Number(v)
+  return Number.isFinite(n) ? n : null
+}
+
+/** 一组 x/y/z 是否**全都被显式给了**（含字符串数字） */
+export function hasCoords (x, y, z) {
+  return coordNumber(x) !== null && coordNumber(y) !== null && coordNumber(z) !== null
+}
+
+/**
  * 这个位置**能不能放方块进去**（= 该方块不占空间 / 是可替换物）。
  *
  * 判据用 `boundingBox === 'empty'`，**不是**"名字是不是 air"。
@@ -2423,8 +2443,10 @@ export class McBot extends EventEmitter {
         target = pl?.entity?.position
         if (!target) throw new Error(`${found} 在玩家列表里，但看不到它的实体位置`)
       } else target = found.position
+    } else if (hasCoords(x, y, z)) {
+      target = new Vec3(coordNumber(x), coordNumber(y), coordNumber(z))
     } else if (x !== undefined && y !== undefined && z !== undefined) {
-      target = new Vec3(Number(x), Number(y), Number(z))
+      throw new Error(`坐标无效：${JSON.stringify({ x, y, z })}（要数字或数字字符串）`)
     } else throw new Error('要么给 who（玩家名），要么给 x/y/z')
     await this.#t(b.lookAt(target, true), 'lookAt', '转头')
     return {
@@ -2502,11 +2524,20 @@ export class McBot extends EventEmitter {
     const b = this.requireBot()
     if (!this.can('place')) throw new Error(this.policyReason('place'))
 
-    // 自动定位：没给坐标就找个脚边能放的地方
+    // 自动定位：真的没给坐标才找脚边能放的地方。
+    // 🔴 2026-11-29 真机事故：字符串坐标（"20"）被 Number.isFinite 判为 false →
+    //    静默走这里，在玩家脚下放方块并报 "block is still air"。
+    //    现在统一用 coordNumber/hasCoords：字符串数字当数字用；只给一部分坐标直接报错，绝不猜。
     let pos
     let fallbackSuggestions = []
-    if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)) {
-      pos = new Vec3(Math.floor(x), Math.floor(y), Math.floor(z))
+    const nx = coordNumber(x), ny = coordNumber(y), nz = coordNumber(z)
+    // 任意一个坐标"出现过"就算用户想指定位置——少给一个也要报错，不能静默猜脚下
+    const anyGiven = [x, y, z].some((v) => v !== undefined && v !== null && v !== '')
+    if (hasCoords(x, y, z)) {
+      pos = new Vec3(Math.floor(nx), Math.floor(ny), Math.floor(nz))
+    } else if (anyGiven) {
+      throw new Error(`坐标不完整：收到 x=${JSON.stringify(x)} y=${JSON.stringify(y)} z=${JSON.stringify(z)}，`
+        + '请三个都给数字（或三个都不给、让我自动找脚边位置）。')
     } else {
       const autoResult = this.#autoPlacePos()
       pos = autoResult.pos
@@ -2647,7 +2678,8 @@ export class McBot extends EventEmitter {
   async breakBlock ({ x, y, z } = {}) {
     const b = this.requireBot()
     if (!this.can('break')) throw new Error(this.policyReason('break'))
-    const pos = new Vec3(Math.floor(x), Math.floor(y), Math.floor(z))
+    if (!hasCoords(x, y, z)) throw new Error(`break 需要有效坐标，收到：${JSON.stringify({ x, y, z })}`)
+    const pos = new Vec3(Math.floor(coordNumber(x)), Math.floor(coordNumber(y)), Math.floor(coordNumber(z)))
     const blk = b.blockAt(pos)
     if (!blk) throw new Error(`${pos.x},${pos.y},${pos.z} 未加载`)
     if (isAir(blk.name)) return { broken: null, at: { x: pos.x, y: pos.y, z: pos.z }, note: '那里本来就是空气' }
@@ -2700,10 +2732,15 @@ export class McBot extends EventEmitter {
    * 逐个调用 placeBlock（会自己走近/垫脚），count 上限保护。
    */
   async build ({ x1, y1, z1, x2, y2, z2, name = null, max = 64 } = {}) {
+    // 🔴 字符串坐标（"1"）统一转数字：Math.min 虽会隐式转换，但循环里的 x/y/z 仍是字符串，
+    //    传给 placeBlock 后又触发"坐标无效 → 脚下放置"那个坑（2026-11-29 真机）。
+    const c = [x1, y1, z1, x2, y2, z2].map(coordNumber)
+    if (c.some((v) => v === null)) throw new Error(`mc_build 需要 6 个有效坐标，收到：${JSON.stringify([x1, y1, z1, x2, y2, z2])}`)
+    const [n1, n2, n3, n4, n5, n6] = c.map(Math.floor)
     const pts = []
-    const [ax, bx] = [Math.min(x1, x2), Math.max(x1, x2)]
-    const [ay, by] = [Math.min(y1, y2), Math.max(y1, y2)]
-    const [az, bz] = [Math.min(z1, z2), Math.max(z1, z2)]
+    const [ax, bx] = [Math.min(n1, n4), Math.max(n1, n4)]
+    const [ay, by] = [Math.min(n2, n5), Math.max(n2, n5)]
+    const [az, bz] = [Math.min(n3, n6), Math.max(n3, n6)]
     for (let y = ay; y <= by; y++) for (let z = az; z <= bz; z++) for (let x = ax; x <= bx; x++) pts.push({ x, y, z })
     if (pts.length > max) throw new Error(`要放 ${pts.length} 个方块，超过上限 ${max}（缩小范围或调大 max）`)
     const ok = []

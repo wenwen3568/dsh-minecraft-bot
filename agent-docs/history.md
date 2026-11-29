@@ -55,6 +55,13 @@
 | S2 | 矿道里 `mc_act{place}` 多次失败："block is still air" / "已被 stone 占住" | `#placeRef` 只返回**第一个**相邻实体方块（常在机器人背后），`lookAt` 又看向它的方块中心 ⇒ 准星对着墙，服务端拒绝放置；旧版只试一面，无重试 | `#placeRefs` 返回所有候选面按距离排序；`placeBlock` 逐个尝试，lookAt 对准"朝向目标格的那一面"的表面中心，首面失败换面重试（≤4）；全失败才明确报错，不再报假成功 |
 | S3 | selfcheck 既有失败"生存模式不自动取物" | `giveItem` 只看用户策略 `can('give')`，没看服务器实际 gameMode；理论上生存服也会发 `set_creative_slot`（协议上无效），且 selfcheck 断言的报错文案对不上 | `giveItem` 增加按服务器实际 gameMode 的硬拦（非创造/旁观模式直接报"需要创造模式"），并放宽 selfcheck 断言匹配两种文案；该既有 ❌ 转为 ✅ |
 
+### A6. 建造工具"忽略坐标"（2026-11-29 真机，`mc_act{place}` / `mc_build` 两套都失效）
+
+| # | 现象 | 根因 | 修法 |
+| --- | --- | --- | --- |
+| S4 | 给了坐标却在**玩家脚下**放方块，并报 `block is still air` | 模型把坐标传成**字符串**（`"-283"`）；`placeBlock` 用 `Number.isFinite(x)` 判"有没有给坐标"，字符串恒为 `false` ⇒ 走 `#autoPlacePos()` 自动定位（挑脚边格子），用户坐标被**静默丢弃** | 新增 `coordNumber` / `hasCoords`（`src/core.mjs`）：数字字符串按数字处理；`placeBlock` / `breakBlock` / `lookAt` / `build` 全部统一走它们；只给一部分坐标时**明确报错**而不是猜 |
+| S5 | `mc_build` 传字符串坐标时范围计算异常 | `Math.min("1","3")` 会隐式转数字，但循环变量仍是字符串，再传给 `placeBlock` 又触发 S4 | `build()` 先对 6 个坐标统一 `coordNumber` + `Math.floor`，非法直接报错 |
+
 > 本次只修工作流的**触发/顺序/校验**，没有移动或强推历史 tag，也没有覆盖已有的 Release 产物。
 
 ### A2. 走路/寻路系（2026-11-29，参考 Baritone 优化）

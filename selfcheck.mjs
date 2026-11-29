@@ -3770,6 +3770,45 @@ console.log('\n--- 无 OP 建造（创造模式自动取物）---')
     const r = await bot.placeBlock({ x: 1, y: 64, z: 0, name: 'furnace' })
     console.log(`  ${tries >= 2 && /furnace/.test(String(r.placed)) ? '✅' : '❌'} 放置首面失败会换面重试（tries=${tries}, placed=${r.placed}）——矿道场景不再一撞就失败`)
   }
+
+  // ⑥ 🔴 2026-11-29 真机事故：模型给**字符串坐标**时被当成"没给坐标"，
+  //    于是忽略坐标、在玩家脚下放方块并报 "block is still air"。
+  {
+    const { coordNumber, hasCoords } = await import('./src/core.mjs')
+    console.log(`  ${coordNumber('-283') === -283 && coordNumber('58') === 58 && coordNumber(20) === 20 ? '✅' : '❌'} coordNumber 接受数字字符串（"-283" → -283）`)
+    console.log(`  ${coordNumber('') === null && coordNumber('abc') === null && coordNumber(null) === null && coordNumber(undefined) === null ? '✅' : '❌'} coordNumber 对空/非法/缺省返回 null`)
+    console.log(`  ${hasCoords('-283', '58', '-485') === true && hasCoords(1, 2) === false ? '✅' : '❌'} hasCoords 要求三个都给且都合法`)
+  }
+  {
+    // 字符串坐标必须真的放到**指定格子**，绝不能落到脚下自动定位
+    const slots = new Array(45).fill(null)
+    slots[36] = { name: 'furnace', count: 1 }
+    const { fake, state } = mkFakeBot({ gameMode: 'creative', slots })
+    const bot = new McBot({ instanceId: 'selftest-nop6' })
+    bot.bot = fake
+    let err = null
+    let r = null
+    try { r = await bot.placeBlock({ x: '1', y: '64', z: '0', name: 'furnace' }) } catch (e) { err = e }
+    const atTarget = r?.at?.x === 1 && r?.at?.y === 64 && r?.at?.z === 0
+    console.log(`  ${atTarget ? '✅' : '❌'} 🔴 字符串坐标照常生效（at=${JSON.stringify(r?.at ?? null)}，err=${String(err?.message ?? '').slice(0, 30)}）——不再"忽略坐标在脚下放"`)
+    // 只给一部分坐标 → 必须明确报错，不许猜
+    let partialErr = null
+    try { await bot.placeBlock({ x: 1, y: 64, name: 'furnace' }) } catch (e) { partialErr = e }
+    console.log(`  ${/坐标不完整/.test(String(partialErr?.message)) ? '✅' : '❌'} 坐标只给一部分时明确报错（不静默退回脚下定位）`)
+  }
+  {
+    // mc_build 的 6 个坐标同样接受字符串
+    const slots = new Array(45).fill(null)
+    slots[36] = { name: 'stone', count: 64 }
+    const { fake, state } = mkFakeBot({ gameMode: 'creative', slots })
+    const bot = new McBot({ instanceId: 'selftest-nop7' })
+    bot.bot = fake
+    fake.placeBlock = async () => { state.setBlock('stone') }
+    let err = null
+    let r = null
+    try { r = await bot.build({ x1: '1', y1: '64', z1: '0', x2: '1', y2: '64', z2: '0', name: 'stone' }) } catch (e) { err = e }
+    console.log(`  ${r?.requested === 1 && r?.placed === 1 ? '✅' : '❌'} mc_build 接受字符串坐标（requested=${r?.requested}, placed=${r?.placed}, err=${String(err?.message ?? '').slice(0, 40)}）`)
+  }
   }
 }
 
