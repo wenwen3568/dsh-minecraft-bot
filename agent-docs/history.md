@@ -74,6 +74,15 @@ S4/S5 修好后，`src/version-prompt.mjs` 里"`mc_move/mc_act/mc_build` 还不�
 | P3 | `dev-docs/prompt/version.md` 同步 | 该文件是正文镜像，两边必须逐字一致 |
 | P4 | selfcheck 三条断言改为校验**新语义**（`优先用它们`/`明确报错`/`能力有边界`），不再钉旧文字 | 断言应防回归，而不是钉住某一版文案 |
 
+### A8. 🔴 beta.7 整插件加载失败（2026-11-29，github: 安装）
+
+| # | 现象 | 根因 | 修法 |
+| --- | --- | --- | --- |
+| L1 | 选 MC/MC+ 模式后「连接到MC」「MC设置」按钮都不显示，所有 `mc_*` 工具（连 `mc_ping`）都用不了；重装 + 重启无效 | `src/movement-helper.mjs` 写了 `import { Vec3 } from 'vec3'`——`vec3` 是 **CommonJS** 包，pnpm 严格布局（github: 安装走的这套）下 Node ESM **没有** `Vec3` 具名导出 ⇒ `SyntaxError: does not provide an export named 'Vec3'` ⇒ `core.mjs` → `index.js` 整条 import 链断 ⇒ 宿主只报一句 `failed to import`，bundle 静默跳过 | 改成与 `core.mjs` 一致的写法：`import vec3pkg from 'vec3'` + `const Vec3 = vec3pkg.Vec3 ?? vec3pkg` |
+| L2 | CI 的 `check-standalone-import.mjs` 是绿的，没抓到 | 它走 **npm pack → npm install**，npm 的 `cjs-module-lexer` 能从 CJS 里推断出 `Vec3` 具名导出；用户真实环境是 **pnpm**（github: 安装），没有这个推断 | 自检新增静态断言：剥掉注释后 `movement-helper.mjs` 里禁止出现 `import { … Vec3 … } from 'vec3'`，必须是 default import + `vec3pkg.Vec3 ?? vec3pkg`（防回归）；后续把 standalone-import 的 reinstall 也补一条 pnpm 路径 |
+
+**排查路径（可复用）**：`DSH_HOME=<隔离目录> dsh plugin --profile web add github:…` → `dsh --profile web --dump-config`（确认 bundle/preset 都在）→ `dsh --profile web --port <port> --no-open` 看到 `dsh-minecraft-bot: failed to import` → 直接 `node -e "import('./index.js')"` 拿到真实的 `SyntaxError` 栈。**关键是别停在没有 stack 的宿主日志上**——直接 import 才能看到根因。
+
 > 本次只修工作流的**触发/顺序/校验**，没有移动或强推历史 tag，也没有覆盖已有的 Release 产物。
 
 ### A2. 走路/寻路系（2026-11-29，参考 Baritone 优化）
@@ -185,7 +194,7 @@ S4/S5 修好后，`src/version-prompt.mjs` 里"`mc_move/mc_act/mc_build` 还不�
 - 微软正版登录未实现（只有离线 / Yggdrasil）。
 - 归档保护依赖宿主内部方法（`workspaceRegistry.archiveSession`）——DSH 升级需跟进。
 - online 分享模式的 `base` 不做连通性自检（填错只有用户能发现）。
-- `mc_move/mc_act/mc_build` 官方定性"不成熟"（版本硬提示词里让 AI 优先 `mc_command`）。
+- `mc_move/mc_act/mc_build` 在 beta.7 起已可用（版本硬提示词改为"优先用这些工具，明确报错才退回 `mc_command`"）。
 - 工具描述与文档目前中文。
 - 能连的 MC 版本取决于依赖里的 mineflayer（想连新版本可自行替换）。
 - **🔴 待办（等 DSH 修好 F14 的 resolver bug 后）**：删掉 `src/resolver-shim.mjs` + `index.js` 首条 `import './src/resolver-shim.mjs'`（连同 `src-modules.md` §16b 与本节这条），并记一条 CHANGELOG。判据：**registry（非 link）安装的插件加载 mineflayer 不再 `failed to import`**。

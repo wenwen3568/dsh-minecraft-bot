@@ -20,7 +20,12 @@
  * ============================================================================
  */
 
-import { Vec3 } from 'vec3'
+// 🔴 `vec3` 是 CommonJS 包：Node ESM 只给它一个 default export，没有具名 `Vec3`。
+//    写成 `import { Vec3 } from 'vec3'` 在干净安装里会直接 `SyntaxError: does not provide an export
+//    named 'Vec3'`，导致整个插件 `failed to import`（UI 按钮与全部 mc_* 工具一起消失）。
+//    与 core.mjs 保持同一套写法：default import 后取 `.Vec3`（老版本也可能是函数本体）。
+import vec3pkg from 'vec3'
+const Vec3 = vec3pkg.Vec3 ?? vec3pkg
 
 /** 不可达代价：与 Baritone ActionCosts.COST_INF 同数量级（1e6），不是 Infinity */
 export const COST_INF = 1_000_000

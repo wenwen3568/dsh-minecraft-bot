@@ -350,6 +350,14 @@ console.log('\n--- 工具面（share 移除 / present 接入）---')
     console.log(`  ${/gotoPoint/.test(coreSrc) && /pathfinder→walk/.test(coreSrc) ? '✅' : '❌'} 走路有 pathfinder 就真寻路，失败/没装就降级内置走路`)
     // 2026-11-29：参考 Baritone 的寻路/走路机制优化（movement-helper + walkTo/gotoPoint）
     {
+      // 🔴 真机事故（github: 安装 + pnpm）：movement-helper 曾写 `import { Vec3 } from 'vec3'`，
+      //    vec3 是 CJS，pnpm 严格布局下没有 Named export ⇒ 整个插件 failed to import ⇒
+      //    两个模式的 UI 按钮和所有 mc_* 工具一起消失。静态钉死：只许 default import。
+      const mhSrc = readFileSync(new URL('./src/movement-helper.mjs', import.meta.url), 'utf8')
+      const mhCode = mhSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')  // 去掉注释，别被说明文字误伤
+      const badNamed = /import\s*\{[^}]*\bVec3\b[^}]*\}\s*from\s*['"]vec3['"]/.test(mhCode)
+      const goodDefault = /import\s+vec3pkg\s+from\s*['"]vec3['"]/.test(mhSrc) && /vec3pkg\.Vec3\s*\?\?\s*vec3pkg/.test(mhSrc)
+      console.log(`  ${!badNamed && goodDefault ? '✅' : '❌'} 🔴 vec3 只用 default import（禁止具名 Vec3——pnpm 干净安装下会让整插件 failed to import）`)
       const M = await import('./src/movement-helper.mjs')
       const okCosts = M.COST_INF === 1_000_000 && Math.abs(M.COSTS.WALK_ONE_BLOCK - 4.633) < 0.01 &&
         Math.abs(M.COSTS.SPRINT_ONE_BLOCK - 3.564) < 0.01 && M.COSTS.SPRINT_ONE_BLOCK < M.COSTS.WALK_ONE_BLOCK
