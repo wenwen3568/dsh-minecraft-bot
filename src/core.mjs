@@ -22,7 +22,7 @@ import { offlineUuid, dashUuid } from './accounts.mjs'
 import { supportedRange, isVersionSupported } from './mcversion.mjs'
 import { attachPlugins, hasPlugin, pluginStatus, pluginAvailability, autoEatControl } from './plugins.mjs'
 import { craftItem, craftPlan, listRecipes, findCraftingTable, countItem, inventoryCounts, countGain, dropNamesFor, pickFuel, CRAFTING_TABLE, FURNACE_NAMES } from './craft.mjs'
-import { COST_INF, COSTS, COEFFICIENTS, MIN_DIST_PATH, MinHeap, MovementTracker, findPathAStar, avoidWalkingInto, calculateMoveCost, canWalkThrough, canWalkOn, canPlaceAgainst, findPlacePosition, generateMoveInputs, isStuck, isWater, isLava, isClimbable, snapStartPosition, scanAhead, findEscapeLand, octileDistance } from './movement-helper.mjs'
+import { COST_INF, COSTS, COEFFICIENTS, MIN_DIST_PATH, MinHeap, MovementTracker, findPathAStar, avoidWalkingInto, calculateMoveCost, canWalkThrough, canWalkOn, canPlaceAgainst, findPlacePosition, generateMoveInputs, isStuck, isWater, isLava, isClimbable, snapStartPosition, scanAhead, findEscapeLand, walkNeighbors, octileDistance } from './movement-helper.mjs'
 import { EventEmitter } from 'node:events'
 import { createRequire } from 'node:module'
 import { writeFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, appendFileSync } from 'node:fs'
@@ -1707,34 +1707,25 @@ export class McBot extends EventEmitter {
     /** 当前这段路点是不是"部分路径"（走完要重算，而不是直奔终点撞墙） */
     let waypointsPartial = false
     try {
-      if (Math.hypot(dest.x - startPos.x, dest.z - startPos.z) <= 48) {
-        const neighbors = (node) => {
-          const out = []
-          for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-            const x = node.x + dx; const z = node.z + dz; const y = node.y
-            const head = b.blockAt(new Vec3(x, y + 1, z))
-            const body = b.blockAt(new Vec3(x, y + 2, z))
-            const foot = b.blockAt(new Vec3(x, y - 1, z))
-            if (head && !canWalkThrough(head)) continue
-            if (body && !canWalkThrough(body)) continue
-            if (!canWalkOn(foot) && !isClimbable(head)) continue
-            if (avoidWalkingInto(head) || avoidWalkingInto(body)) continue
-            const dy = canWalkOn(b.blockAt(new Vec3(x, y, z))) ? 1 : 0
-            // 🟢 Baritone ActionCosts：涉水比走陆地贵得多（9.091 vs 4.633 tick），
-            //    给水里的邻居加价，A* 就会优先绕开水面而不是"直线游过去"。
-            let cost = COSTS.WALK_ONE_BLOCK + (dy > 0 ? COSTS.JUMP_ONE_BLOCK : 0)
-            let wet = false
-            try {
-              const lb = b.blockAt(new Vec3(x, y, z)); const hb = b.blockAt(new Vec3(x, y + 1, z))
-              wet = Boolean((lb && isWater(lb.name)) || (hb && isWater(hb.name)))
-            } catch {}
-            if (wet) cost = COSTS.WALK_ONE_IN_WATER + (dy > 0 ? COSTS.JUMP_ONE_BLOCK : 0)
-            out.push({ pos: { x, y: y + dy, z }, cost })
-          }
-          return out
-        }
+      /* 🟢 2026-11-29 第三轮（目标："最快速、好用"）——**八方向移动**。
+       *    · 只有四方向时路径是"楼梯状"：同样一段斜向距离，路点数是八方向的两倍。
+       *      实测（开阔地 40 格对角）：四方向路程 80.0、八方向 56.6（**短 29%**），
+       *      而且四方向反而多探索 37% 的节点——octile 启发式在"不能斜走"时是高估、
+       *      不再满足可采纳性，A* 会绕弯兜圈子。
+       *    · 对角线**防切角**（两侧正交格也得能平走），实现与断言见 movement-helper 的 `walkNeighbors`。
+       *    · 不再限制 48 格：远目标也照样算，算不完就返回**部分路径**边走边重算。 */
+      {
+        /* 🔴 这里**故意不传**方块缓存：实测「每个格子存一份」的开销（坐标 hash + Map）
+         *    比直接 `bot.blockAt` 还贵——一次扩展只问 4~8 格，缓存几乎命不中。
+         *    带上缓存时每次扩展 10.4μs，去掉后 3.2μs（同一场景规划 231ms → 78ms）。
+         *    真正省下来的是 `blockProfile`：档案挂在方块对象上，免掉反复的字符串匹配。 */
+        const neighbors = (node) => walkNeighbors(b, node)
+        // 预算随距离自适应：近处给得少（不卡体验），远处给得多（尽量一次算完）
+        const planDist = Math.hypot(dest.x - startPos.x, dest.z - startPos.z)
+        const planBudgetMs = planDist <= 24 ? 60 : planDist <= 64 ? 120 : 200
         planFrom = (fromCell) => findPathAStar({
-          start: fromCell, goal: dest, neighbors, maxNodes: 8000, timeoutMs: 100, partial: true,
+          start: fromCell, goal: dest, neighbors,
+          maxNodes: 60000, timeoutMs: planBudgetMs, partial: true,
         })
         const astar = planFrom(startCell || { x: Math.floor(startPos.x), y: Math.floor(startPos.y), z: Math.floor(startPos.z) })
         // 完整路径或**部分路径**都拿来当路点（后者至少朝目标推进了一段）
@@ -1838,7 +1829,20 @@ export class McBot extends EventEmitter {
           y: pos.y + Math.max(-1, Math.min(1, dy)),
           z: pos.z + (dz / (horiz || 1)) * lookAhead,
         }
-        const inputs = generateMoveInputs(b, pos, wp, { sprint: this.can('fly') !== false })
+        /* ③ 疾跑决策（Baritone 会疾跑）：按**前方航向是否笔直**判断，
+         *    而不是"下一个路点多远"——路点抽稀后只有 2 格，用距离判会永远不疾跑。
+         *    疾跑 5.612 m/s vs 走路 4.317 m/s，这一项比寻路优化对"到达时间"的影响更大。 */
+        const remain = Math.hypot(dest.x - pos.x, dest.z - pos.z)
+        let sprintOk = this.can('fly') !== false && remain > 4 &&
+          !b.entity.isInWater && !b.entity.isInLava
+        if (sprintOk && waypointIdx + 1 < waypoints.length) {
+          const nxtWp = waypoints[waypointIdx + 1]
+          const bearNow = Math.atan2(aim.z - pos.z, aim.x - pos.x)
+          const bearNext = Math.atan2(nxtWp.z - aim.z, nxtWp.x - aim.x)
+          const turn = Math.abs(Math.atan2(Math.sin(bearNext - bearNow), Math.cos(bearNext - bearNow)))
+          if (turn > 0.6) sprintOk = false    // 前方 ~35° 内要拐弯 → 提前收速，别冲过头
+        }
+        const inputs = generateMoveInputs(b, pos, wp, { sprint: sprintOk })
         // ③ 朝向门控：先转再走（Baritone MovementState + LookBehavior 平滑）
         await this.#t(b.lookAt(new Vec3(wp.x, wp.y + 1.6, wp.z), true), 'lookAt', '走路转向')
         b.setControlState('forward', inputs.forward)

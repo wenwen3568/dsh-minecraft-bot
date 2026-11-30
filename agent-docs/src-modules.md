@@ -47,9 +47,20 @@
 - **代价体系**（对齐 Baritone `ActionCosts`，单位 tick）：`COST_INF=1e6`；走路 4.633 / 冲刺 3.564（倍率 0.769）/
   水中 9.091 / 潜行 15.385 / 上梯 8.511 / 下梯 6.667 / 跳跃 2.79 / 放置≈20；`fallCost()` 复刻
   `distanceToTicks` 的自由落体反解。**冲刺必须比走路便宜**——否则 A* 永远不会选冲刺。
-- **方块判定**：`canWalkThrough/canWalkOn/canPlaceAgainst/avoidWalkingInto`，名称关键词缓存上限 4096；
-  **木门/栅栏门视为可穿行**（Baritone `canWalkThroughBlockState` 的 YES：能推过去），**铁门/铁活板门/活板门仍阻挡**；
+- **方块判定**：`canWalkThrough/canWalkOn/canPlaceAgainst/avoidWalkingInto`。
+  🔴 **beta.11 起这两者只是 `blockProfile(block).walkThrough / .walkOn` 的转调**：
+  `blockProfile` 按 `名字|boundingBox` 分类一次，得到
+  `{walkThrough, walkOn, avoid, water, lava, climbable, solid}`，之后只读布尔字段。
+  档案**直接挂在方块对象上**（`Symbol` 非枚举属性，同名实例复用）；对象被冻结时退回按名字的小 Map
+  （`profileCache`，上限 8192）。`computeWalkThrough/computeWalkOn` 才是实体逻辑（只在建档案时跑一次）。
+  语义不变：**木门/栅栏门可穿行**（Baritone `canWalkThroughBlockState` 的 YES），**铁门/铁活板门/活板门仍阻挡**；
   仙人掌/岩浆块/岩浆/蛛网一律阻挡（beta.10 前把所有门都当墙，进房子/村子会绕大圈）。
+  ⚡ 为什么要有这层：一次扩展要问 4~8 个格子、每格五六个判定，每次都 `String()` + 对十几个关键词
+  `includes`，实测这是 A* 的**主要**开销（比 `blockAt` 查方块本身贵得多），见 history.md A11.2。
+- **`DIRS8` / `walkNeighbors(bot, node, {dirs})`**：**八方向**邻居生成（含四个对角）。
+  对角线**防切角**：两侧正交格的身体/头部两层都得能过，否则会卡墙角/从栅栏夹角挤过去。
+  对角代价 ×√2；涉水按 `COSTS.WALK_ONE_IN_WATER` 计价；上台阶加 `JUMP_ONE_BLOCK`。
+  ⚠️ 默认**不建方块缓存**（`opts.cache` 仅保留给测试）——实测缓存开销比 `blockAt` 还贵，见 history.md A11.2。
 - **启发式**：`octileDistance / goalHeuristic` = 勾股+曼哈顿混合（Baritone `GoalXZ.calculate`），
   比纯曼哈顿更接近可对角行走的最短距离。
 - **`MinHeap`**：手写二叉最小堆，按 `f=g+h` 排序（对应 Baritone `BinaryHeapOpenSet`）；维护 `heapIdx`，
@@ -57,13 +68,17 @@
 - **`findPathAStar({start,goal,neighbors,maxNodes,timeoutMs,partial})`**：A*，返回
   `{found,path,nodes,truncated,partial}`。**算不到终点时返回部分路径**（Baritone `bestSoFar`：每个
   `COEFFICIENTS[i]` 各记一个最优节点、最后取 `h + g/最大系数` 最小者展开）；`partial:false` 可关掉。
-  `walkTo` 用它做 ≤48 格兜底绕障（8000 节点/100ms），并在部分路径走完后用 `planFrom(当前格)` **repath**（≤6 次）。
+  `walkTo` 用它做兜底绕障（60000 节点上限、**不再限制 48 格**；预算按距离自适应：≤24 格 60ms /
+  ≤64 格 120ms / 更远 200ms），并在部分路径走完后用 `planFrom(当前格)` **repath**（≤6 次）。
 - **邻居代价**：`walkTo` 的 A* 邻居对脚/身在水体的格子按 `COSTS.WALK_ONE_IN_WATER`(9.091) 计价，
   让寻路主动绕开水塘而不是直线游过去。
 - **`snapStartPosition`**：Baritone `pathStart()` 的 issue #209 修法——脚下不可站时从 3×3 里挑
   "可站+身体可通过+离真实位置近"的邻格；跳跃中则取 `feet.down()`。
 - **`scanAhead`**：前方 0.9 格的地面/深水/危险/障碍预检（对应 Baritone `MovementHelper`）。
-- **`generateMoveInputs`**：yaw 指向目标、>140° 先转身再走（避免倒着撞墙），远距才冲刺。
+- **`generateMoveInputs`**：yaw 指向目标、>140° 先转身再走（避免倒着撞墙）。
+  🔴 `sprint` 是**调用方给的许可**（beta.11 前用 `到 lookahead 点距离 > 3` 判，而 lookahead 只有 1~2 格
+  ⇒ 恒不成立，机器人**从不疾跑**，慢约 23%）。疾跑决策在 `walkTo`：对比 `aim` 与 `aim→下一路点` 的方位角差，
+  > 0.6 rad 就提前收速。
 - **`MovementTracker`**：Baritone `PathExecutor` 风格的 tick 级进度/卡住/脱轨状态机——
   只有真实位移 (>0.15 格) 才刷新 progress；卡住按连续时长分级；偏离路径 >2 格累计 10 秒或 >3 格立即判脱轨。
   注意 `walkTo` 是直线兜底，喂给 tracker 的是"线段上离自己最近的点"，所以只有被推离直线才报脱轨。

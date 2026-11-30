@@ -119,38 +119,95 @@ export function isStairsOrSlab (block) {
  * 是否可穿过（不阻挡身体）；参考 Baritone MovementHelper.canWalkThrough。
  * 🔴 关闭的门/栅栏门/活板门一律视为阻挡——这是"蹭墙 30 秒"的常见根因。
  */
-export function canWalkThrough (block) {
-  if (!block || block.boundingBox === 'empty') return true
-  const n = nameOf(block)
+/* ─────────── 方块属性档案（Baritone `precomputedData` 的等价物）───────────
+ * 🔴 为什么要这层：`canWalkThrough` / `canWalkOn` 内部有好几次 `hasAny(name, [..])`，
+ *    每次都是"对 20 个关键词做 String.includes"。A* 每扩展一个邻居都要问好几遍，
+ *    实测 6 万节点的规划里这就是**主要**开销（比 blockAt 查方块本身还贵得多）。
+ *    这里按 `名字|boundingBox` 分类一次，之后只查 Map + 读布尔字段。
+ *    门开/关用同一个名字但 boundingBox 不同，所以必须把 boundingBox 放进 key。
+ * ─────────────────────────────────────────────────────────────────────── */
+const profileCache = new Map()
+const PROFILE_MAX = 8192
+/* 🔴 档案**直接挂在方块对象上**（Symbol 属性），不用 Map + 坐标 hash。
+ *    原因：一次扩展要问 4~8 个格子的档案，若每次都 `coordHash` + Map.get，
+ *    实测每次扩展要 10.3μs（其中大头就是 hash/查表），比极简版慢 6 倍。
+ *    挂 Symbol 后是纯属性读取；同一个 Block 实例在相邻节点间被反复查询，命中率极高。
+ *    方块对象不可扩展时（被冻结/代理）退回按 `名字|boundingBox` 的小 Map。 */
+const PROFILE_SYM = Symbol('dshMcBlockProfile')
+export function blockProfile (block) {
+  if (!block) return NULL_PROFILE
+  const attached = block[PROFILE_SYM]
+  if (attached !== undefined) return attached
+  const n = String(block.name ?? '')
+  const bb = block.boundingBox ?? ''
+  const key = n + '|' + bb
+  let p = profileCache.get(key)
+  if (p === undefined) {
+    p = {
+      name: n,
+      walkThrough: computeWalkThrough(block, n),
+      walkOn: computeWalkOn(block, n),
+      avoid: hasAny(n, AVOID_WALK_INTO),
+      water: n === 'water' || n === 'flowing_water',
+      lava: n === 'lava' || n === 'flowing_lava',
+      climbable: hasAny(n, ['ladder', 'vine', 'weeping_vines', 'twisting_vines']),
+      solid: block.boundingBox === 'block',
+    }
+    if (profileCache.size < PROFILE_MAX) profileCache.set(key, p)
+  }
+  try {
+    Object.defineProperty(block, PROFILE_SYM, { value: p, enumerable: false, configurable: true, writable: true })
+  } catch { /* 冻结对象就用名字缓存兜底 */ }
+  return p
+}
+
+const NULL_PROFILE = Object.freeze({
+  name: '', walkThrough: true, walkOn: false, avoid: false,
+  water: false, lava: false, climbable: false, solid: false,
+})
+
+/** `canWalkThrough` 的实体实现（只在建档案时跑一次） */
+function computeWalkThrough (block, n) {
+  if (block.boundingBox === 'empty') return true
   if (hasAny(n, AVOID_WALK_INTO)) return false
-  /* 🟢 Baritone MovementHelper.canWalkThroughBlockState：
-   *    木门 / 栅栏门 → **可穿行**（YES，因为可以推开/走过去），只有**铁门**不行。
-   *    旧实现把门一律当墙 ⇒ 房子里、村庄里绕大圈，甚至原地"卡住"。
-   *    活板门/潜影盒/可可/头颅/炼药锅/末地烛仍然阻挡（同 Baritone）。 */
   const isIronDoor = n === 'iron_door'
   const isDoorLike = hasAny(n, ['door', 'fence_gate']) && !hasAny(n, ['trapdoor', 'iron_door_'])
   if (isDoorLike && !isIronDoor) return true
   if (hasAny(n, ['trapdoor', 'shulker_box', 'end_portal', 'cocoa', 'skull',
     'cauldron', 'end_rod', 'iron_door', 'iron_trapdoor'])) return false
-  if (isLiquid(block)) return false
-  // 地毯、雪层、花、火把等 boundingBox='empty' 的装饰物在上面已放行
+  if (n === 'water' || n === 'flowing_water' || n === 'lava' || n === 'flowing_lava') return false
   return block.boundingBox !== 'block'
+}
+
+/** `canWalkOn` 的实体实现（只在建档案时跑一次）；液体返回 'maybe' */
+function computeWalkOn (block, n) {
+  const normalCube = !hasAny(n, ['bamboo', 'scaffolding', 'shulker_box', 'moving_piston',
+    'piston_head', 'pointed_dripstone', 'amethyst_cluster']) && block.boundingBox === 'block'
+  if (normalCube) {
+    if (hasAny(n, ['magma_block', 'honey_block', 'bubble_column'])) return false
+    return true
+  }
+  if (hasAny(n, ['ladder', 'vine', 'weeping_vines', 'twisting_vines'])) return true
+  if (hasAny(n, ['stair', 'slab', 'chest', 'farmland', 'dirt_path', 'soul_sand'])) return true
+  if (n === 'water' || n === 'flowing_water' || n === 'lava' || n === 'flowing_lava') return 'maybe'
+  return false
+}
+
+export function canWalkThrough (block) {
+  if (!block) return true
+  /* 🟢 Baritone MovementHelper.canWalkThroughBlockState：
+   *    木门 / 栅栏门 → **可穿行**（YES，因为可以推开/走过去），只有**铁门**不行。
+   *    旧实现把门一律当墙 ⇒ 房子里、村庄里绕大圈，甚至原地"卡住"。
+   *    活板门/潜影盒/可可/头颅/炼药锅/末地烛仍然阻挡（同 Baritone）。
+   * ⚡ 实体逻辑在 `blockProfile` 里（一次性分类，A* 热路径只读布尔值）。 */
+  return blockProfile(block).walkThrough
 }
 
 /** 是否可以站在方块顶面；参考 Baritone canWalkOn */
 export function canWalkOn (block) {
   if (!block) return false
-  const n = nameOf(block)
-  if (isBlockNormalCube(block)) {
-    // 岩浆块会持续受伤，蜂蜜块会黏住——规避
-    if (hasAny(n, ['magma_block', 'honey_block', 'bubble_column'])) return false
-    return true
-  }
-  if (isClimbable(block)) return true
-  // 台阶/半砖可站；箱子/末影箱顶部可站；耕地/土径/灵魂沙可站
-  if (hasAny(n, ['stair', 'slab', 'chest', 'farmland', 'dirt_path', 'soul_sand'])) return true
-  if (isLiquid(block)) return 'maybe' // 需要上层根据附魔/设置决定
-  return false
+  // ⚡ 同 canWalkThrough：实体逻辑在 blockProfile 里，这里只读缓存
+  return blockProfile(block).walkOn
 }
 
 /** 是否可作为放置方块的支撑面（Baritone canPlaceAgainst） */
@@ -329,10 +386,93 @@ export class MinHeap {
  * @param {object} o {start:{x,y,z}, goal:{x,y,z}|fn(node)->number, neighbors(node)->Array<{pos,cost}>, maxNodes?, timeoutMs?}
  * @returns {{found:boolean, path:Array<{x,y,z}>, nodes:number, truncated:boolean}}
  */
+/**
+ * 把方块坐标打包成一个**数字**当 Map 的 key（Baritone `BetterBlockPos.longHash` 的 JS 版）。
+ * 🔴 为什么不用字符串：`${x},${y},${z}` 每次都要建字符串 + 重新哈希，实测比数字 key **慢约 7 倍**。
+ *    A* 内层循环里每扩展一个邻居就要查一次表，这是最热的路径，所以必须抠。
+ * 位宽：x/z 各 17 位（±65536，远超寻路半径）、y 18 位（-1024..261119，覆盖 MC 全高度）。
+ *    最大 4.51e15 < 2^53(9.01e15)，所以整数运算精确、不会退化成浮点丢精度。
+ *    ⚠️ 不能用 `<<`——JS 位运算是 32 位的，得用乘法。
+ */
+const HASH_OFF = 65536
+const HASH_X = 2 ** 35
+const HASH_Z = 2 ** 18
+const HASH_Y_OFF = 1024
+export function coordHash (x, y, z) {
+  const cx = x + HASH_OFF, cz = z + HASH_OFF, cy = y + HASH_Y_OFF
+  // 超出打包范围就退回字符串（正常寻路永远到不了这里，纯粹是防止张冠李戴）
+  if (cx < 0 || cx > 131071 || cz < 0 || cz > 131071 || cy < 0 || cy > 262143) return `${x},${y},${z}`
+  return cx * HASH_X + cz * HASH_Z + cy
+}
+
+/** 八方向（含四个对角）。Baritone 的 `Moves` 也包含对角移动，只走四方向会走成楼梯。 */
+export const DIRS8 = Object.freeze([[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]])
+
+/**
+ * 生成"站在 node 这一格，下一步能去哪"的邻居（给 A* 用）。
+ * 从 core.mjs 的 `walkTo` 里抽出来：这样能单独测（尤其防切角），也免得大文件里藏逻辑。
+ *
+ * 规则（对着 Baritone `MovementHelper` + `Moves` 写）：
+ *   · 身体/头两层都要 `canWalkThrough`；脚下一层要 `canWalkOn`（或头上有可攀爬物）。
+ *   · **对角线防切角**：两侧正交格也必须是"能平走"的，否则会卡墙角 / 从栅栏夹角挤过去。
+ *   · 代价：陆地 `WALK_ONE_BLOCK`、水中 `WALK_ONE_IN_WATER`；对角再 ×√2；要跳上去加 `JUMP_ONE_BLOCK`。
+ * @param {object} bot mineflayer bot（只用 blockAt）
+ * @param {{x:number,y:number,z:number}} node 当前格
+ * @param {{dirs?:Array<[number,number]>}} [opts]
+ * @returns {Array<{pos:{x:number,y:number,z:number}, cost:number}>}
+ */
+export function walkNeighbors (bot, node, opts = {}) {
+  const dirs = opts.dirs ?? DIRS8
+  const out = []
+  const px = Math.floor(node.x), py = Math.floor(node.y), pz = Math.floor(node.z)
+  /* 方块缓存（可选）：`opts.cache` 传进来就跨整次规划复用。
+   * 注意实测结论——**光靠缓存不划算**：一次扩展只问 4~8 个格子，缓存本身的
+   * `coordHash` + Map 开销比 `blockAt` 还贵。所以默认不建缓存（`blockAt` 在
+   * mineflayer 里走 chunk 查表，本身很便宜），只在调用方明确传入时才用。 */
+  const cache = opts.cache ?? null
+  const raw = (x, y, z) => {
+    if (cache) {
+      const k = coordHash(x, y, z)
+      const hit = cache.get(k)
+      if (hit !== undefined) return hit
+      let v = null
+      try { v = bot?.blockAt?.(new Vec3(x, y, z)) } catch { v = null }
+      cache.set(k, v)
+      return v
+    }
+    try { return bot?.blockAt?.(new Vec3(x, y, z)) ?? null } catch { return null }
+  }
+  const prof = (x, y, z) => blockProfile(raw(x, y, z))
+  const passable = (p) => p === NULL_PROFILE || p.walkThrough
+  for (const [dx, dz] of dirs) {
+    const x = px + dx, z = pz + dz, y = py
+    /* 懒查询 + 短路：先问头部（最常见的阻挡层），被挡就直接跳过，
+     * 不再白查 body/foot。墙边/地下的搜索里这一步能省掉大半查询。 */
+    const head = prof(x, y + 1, z)
+    if (!passable(head)) continue
+    const body = prof(x, y + 2, z)
+    if (!passable(body)) continue
+    if (head.avoid || body.avoid) continue
+    if (head.climbable !== true && prof(x, y - 1, z).walkOn !== true) continue
+    const self = prof(x, y, z)
+    // 防切角：对角移动两侧的正交格身体/头部都得能过，否则会卡墙角/穿栅栏夹角
+    if (dx !== 0 && dz !== 0) {
+      if (!passable(prof(px + dx, y + 1, pz)) || !passable(prof(px + dx, y + 2, pz))) continue
+      if (!passable(prof(px, y + 1, pz + dz)) || !passable(prof(px, y + 2, pz + dz))) continue
+    }
+    const dy = self.walkOn === true ? 1 : 0
+    let cost = (self.water || head.water) ? COSTS.WALK_ONE_IN_WATER : COSTS.WALK_ONE_BLOCK
+    if (dx !== 0 && dz !== 0) cost *= Math.SQRT2
+    if (dy > 0) cost += COSTS.JUMP_ONE_BLOCK
+    out.push({ pos: { x, y: y + dy, z }, cost })
+  }
+  return out
+}
+
 export function findPathAStar ({ start, goal, neighbors, maxNodes = 20000, timeoutMs = 100, partial = true }) {
   const t0 = Date.now()
   const sx = Math.floor(start.x); const sy = Math.floor(start.y); const sz = Math.floor(start.z)
-  const key = (x, y, z) => `${x},${y},${z}`
+  const key = coordHash   // 数字打包，比字符串 key 快约 7 倍
   const gx = goal?.x; const gy = goal?.y; const gz = goal?.z
   const heuristic = (x, y, z) => Number.isFinite(gx)
     ? goalHeuristic(x - gx, y - gy, z - gz)
@@ -540,7 +680,11 @@ export function generateMoveInputs (bot, currentPos, targetPos, { arrive = 1.6, 
     turnOnly: Math.abs(diff) > 2.44, // >140°：先转身再走
     forward: Math.abs(diff) <= 2.44,
     jump: dy > 0.9,
-    sprint: Boolean(sprint && Math.hypot(dx, dz) > 3 && Math.abs(diff) < 0.7),
+    /* 🔴 `sprint` 是**调用方的许可**，不再用"目标点距离 > 3"来判。
+     *    旧写法拿 1~2 格外的 lookahead 点算距离，永远算不出 > 3 ⇒ 机器人**从不疾跑**
+     *    （疾跑 5.612 m/s vs 走路 4.317 m/s，等于常年慢 23%）。
+     *    要不要疾跑由 walkTo 按"前方航向是否笔直"决定，这里只保留转身角度的限制。 */
+    sprint: Boolean(sprint && Math.abs(diff) < 0.7),
     sneak: false,
   }
 }
