@@ -403,9 +403,39 @@ console.log('\n--- 工具面（share 移除 / present 接入）---')
         const none = M.findEscapeLand({ blockAt: () => water }, { x: 0.5, y: 1, z: 0.5 }, { radius: 2 })
         console.log(`  ${none === null ? '✅' : '❌'} 四周全是水时逃生返回 null（上层尽早报 inDeepWater 换路，不耗死）`)
         console.log(`  ${/findEscapeLand/.test(coreSrc) && /selfInLiquid && !destInLiquid/.test(coreSrc) && /setControlState\('jump', true\)/.test(coreSrc) ? '✅' : '❌'} 🔴 walkTo 接入深水逃生：自身在水里且目标不在水里时找陆地 + 持续上浮`)
+        // 🟢 2026-11-29 第二轮对照 Baritone（AStarPathFinder / MovementHelper / PathingBehavior）
+        {
+          const full = M.findPathAStar({
+            start: { x: 0, y: 0, z: 0 }, goal: { x: 3, y: 0, z: 0 },
+            neighbors: (n) => n.x < 3 ? [{ pos: { x: n.x + 1, y: 0, z: 0 }, cost: 1 }] : [],
+          })
+          console.log(`  ${full.found && full.path.length === 4 && !full.partial ? '✅' : '❌'} A* 直线可达时返回完整路径`)
+          // 目标不可达：Baritone 会返回 bestSoFar 部分路径，而不是整个失败
+          const part = M.findPathAStar({
+            start: { x: 0, y: 0, z: 0 }, goal: { x: 40, y: 0, z: 0 }, maxNodes: 5000,
+            neighbors: (n) => n.x < 4 ? [{ pos: { x: n.x + 1, y: 0, z: 0 }, cost: 1 }] : [],
+          })
+          console.log(`  ${!part.found && part.partial && part.path.length === 4 ? '✅' : '❌'} 🟢 A* 算不到终点时返回**部分路径**（Baritone bestSoFar，先走一段再重算）`)
+          const noPart = M.findPathAStar({
+            start: { x: 0, y: 0, z: 0 }, goal: { x: 40, y: 0, z: 0 }, maxNodes: 5000, partial: false,
+            neighbors: (n) => n.x < 4 ? [{ pos: { x: n.x + 1, y: 0, z: 0 }, cost: 1 }] : [],
+          })
+          console.log(`  ${!noPart.found && noPart.path.length === 0 ? '✅' : '❌'} partial:false 时严格只给完整路径（调用方可关掉）`)
+          // MinHeap.update：节点已在堆里时按新 f 重定位，而不是重复插入
+          const heap2 = new M.MinHeap()
+          const na = { f: 3 }; const nb = { f: 1 }
+          heap2.push(na); heap2.push(nb)
+          na.f = 0; heap2.update(na)
+          console.log(`  ${heap2.pop()?.f === 0 && heap2.size === 1 ? '✅' : '❌'} 🟢 MinHeap.update 按新 f 重定位（Baritone BinaryHeapOpenSet，不再堆同名节点）`)
+          // 门/栅栏门可穿过，铁门不行（Baritone canWalkThroughBlockState）
+          const blk = (n) => ({ name: n, boundingBox: 'block' })
+          console.log(`  ${M.canWalkThrough(blk('oak_door')) && M.canWalkThrough(blk('spruce_fence_gate')) && !M.canWalkThrough(blk('iron_door')) && !M.canWalkThrough(blk('oak_trapdoor')) ? '✅' : '❌'} 🟢 木门/栅栏门可穿行，铁门/活板门阻挡（Baritone same；旧版一律当墙→绕大圈）`)
+          const coreSrc2 = rfTop(new URL('./src/core.mjs', import.meta.url), 'utf8')
+          console.log(`  ${/WALK_ONE_IN_WATER/.test(coreSrc2) ? '✅' : '❌'} 🟢 A* 邻居给水面加价（Baritone 水中 9.091 tick vs 陆地 4.633，优先绕开水面）`)
+          console.log(`  ${/replanCount < 6/.test(coreSrc2) && /waypointsPartial/.test(coreSrc2) ? '✅' : '❌'} 🟢 部分路径走完后从当前位置 repath（Baritone repath，最多 6 次）`)
+        }
       }
-    }
-  }
+    }  }
   // 2026-10-05：新增观察工具 + 诊断工具改名进 mc_debug_*
   console.log(`  ${tools.has('mc_context') && tools.has('mc_players') ? '✅' : '❌'} 新增观察工具 mc_context / mc_players`)
   console.log(`  ${tools.has('mc_debug_sessions') && tools.has('mc_debug_diag') && !tools.has('mc_sessions') && !tools.has('mc_diag') ? '✅' : '❌'} 🔴 mc_sessions/mc_diag 已改名 mc_debug_sessions / mc_debug_diag`)

@@ -123,8 +123,15 @@ export function canWalkThrough (block) {
   if (!block || block.boundingBox === 'empty') return true
   const n = nameOf(block)
   if (hasAny(n, AVOID_WALK_INTO)) return false
-  if (hasAny(n, ['door', 'fence_gate', 'trapdoor', 'shulker_box',
-    'end_portal', 'cocoa', 'skull', 'cauldron', 'end_rod'])) return false
+  /* 🟢 Baritone MovementHelper.canWalkThroughBlockState：
+   *    木门 / 栅栏门 → **可穿行**（YES，因为可以推开/走过去），只有**铁门**不行。
+   *    旧实现把门一律当墙 ⇒ 房子里、村庄里绕大圈，甚至原地"卡住"。
+   *    活板门/潜影盒/可可/头颅/炼药锅/末地烛仍然阻挡（同 Baritone）。 */
+  const isIronDoor = n === 'iron_door'
+  const isDoorLike = hasAny(n, ['door', 'fence_gate']) && !hasAny(n, ['trapdoor', 'iron_door_'])
+  if (isDoorLike && !isIronDoor) return true
+  if (hasAny(n, ['trapdoor', 'shulker_box', 'end_portal', 'cocoa', 'skull',
+    'cauldron', 'end_rod', 'iron_door', 'iron_trapdoor'])) return false
   if (isLiquid(block)) return false
   // 地毯、雪层、花、火把等 boundingBox='empty' 的装饰物在上面已放行
   return block.boundingBox !== 'block'
@@ -250,33 +257,69 @@ export class MinHeap {
   constructor () { this.a = [] }
   get size () { return this.a.length }
   isEmpty () { return this.a.length === 0 }
-  push (node) {
+
+  #swap (i, j) {
     const a = this.a
-    a.push(node)
-    let i = a.length - 1
+    const t = a[i]; a[i] = a[j]; a[j] = t
+    if (a[i] && 'heapIdx' in a[i]) a[i].heapIdx = i
+    if (a[j] && 'heapIdx' in a[j]) a[j].heapIdx = j
+  }
+
+  #siftUp (i) {
+    const a = this.a
     while (i > 0) {
       const p = (i - 1) >> 1
       if (a[p].f <= a[i].f) break
-      ;[a[p], a[i]] = [a[i], a[p]]; i = p
+      this.#swap(p, i); i = p
     }
+    return i
   }
+
+  #siftDown (i) {
+    const a = this.a
+    for (;;) {
+      const l = i * 2 + 1; const r = l + 1
+      let s = i
+      if (l < a.length && a[l].f < a[s].f) s = l
+      if (r < a.length && a[r].f < a[s].f) s = r
+      if (s === i) break
+      this.#swap(i, s); i = s
+    }
+    return i
+  }
+
+  push (node) {
+    this.a.push(node)
+    node.heapIdx = this.a.length - 1
+    this.#siftUp(this.a.length - 1)
+    return node.heapIdx
+  }
+
   pop () {
     const a = this.a
     if (!a.length) return null
-    const top = a[0]; const last = a.pop()
+    const top = a[0]
+    const last = a.pop()
     if (a.length) {
       a[0] = last
-      let i = 0
-      for (;;) {
-        const l = i * 2 + 1; const r = l + 1
-        let s = i
-        if (l < a.length && a[l].f < a[s].f) s = l
-        if (r < a.length && a[r].f < a[s].f) s = r
-        if (s === i) break
-        ;[a[s], a[i]] = [a[i], a[s]]; i = s
-      }
+      if ('heapIdx' in last) last.heapIdx = 0
+      this.#siftDown(0)
     }
+    if (top && 'heapIdx' in top) top.heapIdx = -1
     return top
+  }
+
+  /**
+   * 🔴 Baritone BinaryHeapOpenSet.update：节点**已经在堆里**时按新 f 重新定位，
+   *    而不是再 push 一份。旧实现重复插入同一节点，open 集合会膨胀、
+   *    每次 pop 都要靠 closed 集合丢弃重复项 —— 长距离寻路时白算大量节点。
+   */
+  update (node) {
+    const i = node.heapIdx
+    if (!Number.isInteger(i) || i < 0 || this.a[i] !== node) { this.push(node); return node.heapIdx }
+    const up = this.#siftUp(i)
+    if (up === i) this.#siftDown(i)     // 没上浮说明 f 变大，需要下沉
+    return node.heapIdx
   }
 }
 
@@ -286,7 +329,7 @@ export class MinHeap {
  * @param {object} o {start:{x,y,z}, goal:{x,y,z}|fn(node)->number, neighbors(node)->Array<{pos,cost}>, maxNodes?, timeoutMs?}
  * @returns {{found:boolean, path:Array<{x,y,z}>, nodes:number, truncated:boolean}}
  */
-export function findPathAStar ({ start, goal, neighbors, maxNodes = 20000, timeoutMs = 100 }) {
+export function findPathAStar ({ start, goal, neighbors, maxNodes = 20000, timeoutMs = 100, partial = true }) {
   const t0 = Date.now()
   const sx = Math.floor(start.x); const sy = Math.floor(start.y); const sz = Math.floor(start.z)
   const key = (x, y, z) => `${x},${y},${z}`
@@ -294,39 +337,92 @@ export function findPathAStar ({ start, goal, neighbors, maxNodes = 20000, timeo
   const heuristic = (x, y, z) => Number.isFinite(gx)
     ? goalHeuristic(x - gx, y - gy, z - gz)
     : Number(goal(x, y, z)) || 0
-  const startNode = { x: sx, y: sy, z: sz, g: 0, h: heuristic(sx, sy, sz), parent: null }
-  startNode.f = startNode.g + startNode.h
+
+  const mkNode = (x, y, z, g, parent) => {
+    const h = heuristic(x, y, z)
+    return { x, y, z, g, h, f: g + h, parent, closed: false, open: false, heapIdx: -1 }
+  }
+  const startNode = mkNode(sx, sy, sz, 0, null)
   const open = new MinHeap(); open.push(startNode)
+  startNode.open = true
   const best = new Map([[key(sx, sy, sz), startNode]])
-  const closed = new Set()
+
+  /* 🟢 Baritone AStarPathFinder 的"多系数择优 + 部分路径"（bestSoFar）：
+   *   每个 COEFFICIENTS[i] 各自记一个最优节点（按 h + g/coef 评判），
+   *   算不到终点时从这些节点里挑一条**部分路径**返回，而不是整个失败。
+   *   这正是"长距离绕障一次算不完就废"的根因——Baritone 允许先走一段再重算。 */
+  const bestSoFar = COEFFICIENTS.map(() => startNode)
+  const bestHeuristic = COEFFICIENTS.map(() => startNode.h)
+  let failing = true                    // 仍是"没走出 MIN_DIST_PATH"状态
+
+  const unwind = (node) => {
+    const path = []
+    for (let n = node; n; n = n.parent) path.push({ x: n.x, y: n.y, z: n.z })
+    return path.reverse()
+  }
+
   let nodes = 0
   while (!open.isEmpty() && nodes < maxNodes) {
+    // 每 64 个节点才看一次表（Baritone 同款：Date.now() 在多数平台是相对贵的调用）
     if ((nodes & 63) === 0 && Date.now() - t0 > timeoutMs) {
-      return { found: false, path: [], nodes, truncated: true }
+      const reached = !failing
+      return { found: false, path: partial && reached ? unwind(pickBest()) : [], nodes, truncated: true, partial: reached }
     }
-    const cur = open.pop(); nodes++
+    const cur = open.pop()
+    cur.open = false
+    nodes++
+    if (cur.closed) continue
+    cur.closed = true
     if (cur.h === 0) {
-      const path = []
-      for (let n = cur; n; n = n.parent) path.push({ x: n.x, y: n.y, z: n.z })
-      return { found: true, path: path.reverse(), nodes, truncated: false }
+      return { found: true, path: unwind(cur), nodes, truncated: false, partial: false }
     }
-    const ck = key(cur.x, cur.y, cur.z)
-    if (closed.has(ck)) continue
-    closed.add(ck)
     for (const nb of neighbors(cur) || []) {
       const p = nb.pos || nb
       const x = Math.floor(p.x); const y = Math.floor(p.y); const z = Math.floor(p.z)
       const nk = key(x, y, z)
-      if (closed.has(nk)) continue
-      const ng = cur.g + (Number(nb.cost) || 1)
-      const old = best.get(nk)
-      if (old && old.g <= ng + MIN_IMPROVEMENT) continue
-      const node = { x, y, z, g: ng, h: heuristic(x, y, z), parent: cur }
-      node.f = node.g + node.h
-      best.set(nk, node); open.push(node)
+      const existing = best.get(nk)
+      if (existing && existing.closed) continue
+      const cost = Number(nb.cost)
+      if (!Number.isFinite(cost) || cost >= COST_INF) continue
+      const ng = cur.g + cost
+      const old = existing
+      // Baritone: `neighbor.cost - tentativeCost > minimumImprovement` 才重传播
+      if (old && old.g - ng <= MIN_IMPROVEMENT) continue
+      const node = old ?? mkNode(x, y, z, ng, cur)
+      node.g = ng; node.h = heuristic(x, y, z); node.f = ng + node.h; node.parent = cur
+      if (!old) best.set(nk, node)
+      // openSet.update（在堆里就上浮/下沉，否则插入）——不做会堆里堆同名节点、白算
+      if (node.open) open.update(node)
+      else { open.push(node); node.open = true }
+      for (let i = 0; i < COEFFICIENTS.length; i++) {
+        const heur = node.h + node.g / COEFFICIENTS[i]
+        if (bestHeuristic[i] - heur > MIN_IMPROVEMENT) {
+          bestHeuristic[i] = heur
+          bestSoFar[i] = node
+          /* Baritone 用 `> MIN_DIST_PATH²`（5 格）才认为"走出了有意义的长度"。
+           * 但这里 A* 只在 ≤48 格里跑、且常被墙挡住，5 格门槛会让"走了 3~4 格就完全放弃"
+           * 退化回直线硬撞。所以放宽到 ≥1 格：只要朝目标真推进了，就值得当部分路径走。 */
+          if (failing && ((node.x - sx) ** 2 + (node.z - sz) ** 2) >= 1) failing = false
+        }
+      }
     }
   }
-  return { found: false, path: [], nodes, truncated: nodes >= maxNodes }
+
+  /** Baritone bestSoFar(true)：优先取"离目标更近的那条"，其次节点更多/更深的 */
+  function pickBest () {
+    let bestNode = startNode
+    let bestScore = Infinity
+    for (const cand of bestSoFar) {
+      if (!cand || cand === startNode) continue
+      const score = cand.h + cand.g / COEFFICIENTS[COEFFICIENTS.length - 1]
+      if (score < bestScore) { bestScore = score; bestNode = cand }
+    }
+    return bestNode
+  }
+
+  const reached = !failing
+  const path = partial && reached ? unwind(pickBest()).slice(1) : []
+  return { found: false, path, nodes, truncated: nodes >= maxNodes, partial: reached && path.length > 0 }
 }
 
 /**

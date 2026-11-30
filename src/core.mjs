@@ -1698,10 +1698,14 @@ export class McBot extends EventEmitter {
     // 起点吸附：正好站在方块边缘/跳跃中时，用可站邻格作为"当前所在格"参考
     const startCell = snapStartPosition(b, startPos, { onGround: Boolean(b.entity.onGround) })
 
-    // ①b 轻量 A* 绕障：没有 pathfinder 时用纯 JS A* 算格子路径（Baritone 的"部分路径"思路）。
-    //     仅算 ≤48 格、≤8000 节点、≤100ms；失败就退回直线，不拖慢工具。
+    // ①b 轻量 A* 绕障（Baritone 的"部分路径"思路）：没有 pathfinder 时用纯 JS A* 算格子路径。
+    //     🟢 2026-11-29 第二轮对照 Baritone：**算不出完整路径也照走**——A* 现在会返回 bestSoFar
+    //        部分路径（朝目标推进得最远的那条），先走到那里再重算，而不是整条丢弃退回直线硬撞。
     let waypoints = []
     let waypointIdx = 0
+    let planFrom = null              // 从任意格重算 A*（部分路径走完后 repath 用）
+    /** 当前这段路点是不是"部分路径"（走完要重算，而不是直奔终点撞墙） */
+    let waypointsPartial = false
     try {
       if (Math.hypot(dest.x - startPos.x, dest.z - startPos.z) <= 48) {
         const neighbors = (node) => {
@@ -1716,19 +1720,32 @@ export class McBot extends EventEmitter {
             if (!canWalkOn(foot) && !isClimbable(head)) continue
             if (avoidWalkingInto(head) || avoidWalkingInto(body)) continue
             const dy = canWalkOn(b.blockAt(new Vec3(x, y, z))) ? 1 : 0
-            out.push({ pos: { x, y: y + dy, z }, cost: COSTS.WALK_ONE_BLOCK + (dy > 0 ? COSTS.JUMP_ONE_BLOCK : 0) })
+            // 🟢 Baritone ActionCosts：涉水比走陆地贵得多（9.091 vs 4.633 tick），
+            //    给水里的邻居加价，A* 就会优先绕开水面而不是"直线游过去"。
+            let cost = COSTS.WALK_ONE_BLOCK + (dy > 0 ? COSTS.JUMP_ONE_BLOCK : 0)
+            let wet = false
+            try {
+              const lb = b.blockAt(new Vec3(x, y, z)); const hb = b.blockAt(new Vec3(x, y + 1, z))
+              wet = Boolean((lb && isWater(lb.name)) || (hb && isWater(hb.name)))
+            } catch {}
+            if (wet) cost = COSTS.WALK_ONE_IN_WATER + (dy > 0 ? COSTS.JUMP_ONE_BLOCK : 0)
+            out.push({ pos: { x, y: y + dy, z }, cost })
           }
           return out
         }
-        const astar = findPathAStar({
-          start: startCell || { x: Math.floor(startPos.x), y: Math.floor(startPos.y), z: Math.floor(startPos.z) },
-          goal: dest, neighbors, maxNodes: 8000, timeoutMs: 100,
+        planFrom = (fromCell) => findPathAStar({
+          start: fromCell, goal: dest, neighbors, maxNodes: 8000, timeoutMs: 100, partial: true,
         })
-        if (astar.found && astar.path.length > 2) {
-          // 抽稀成路点（每 2 格一个 + 终点），走的时候用中心点
-          waypoints = astar.path.filter((_, i) => i % 2 === 0 || i === astar.path.length - 1)
-            .map((p) => ({ x: p.x + 0.5, y: p.y, z: p.z + 0.5 }))
+        const astar = planFrom(startCell || { x: Math.floor(startPos.x), y: Math.floor(startPos.y), z: Math.floor(startPos.z) })
+        // 完整路径或**部分路径**都拿来当路点（后者至少朝目标推进了一段）
+        const usable = astar.path.length >= 2
+        if (usable) {
+          // 抽稀成路点（每 2 格一个 + 最后一个），走的时候用中心点；部分路径不强行加"终点"
+          const thinned = astar.path.filter((_, i) => i % 2 === 0 || i === astar.path.length - 1)
+          waypoints = thinned.map((p) => ({ x: p.x + 0.5, y: p.y, z: p.z + 0.5 }))
           waypointIdx = 1
+          waypointsPartial = Boolean(astar.partial)
+          if (astar.partial) this.log?.(`走路：A* 只算出部分路径（${astar.path.length} 格 / ${astar.nodes} 节点），先走这段再重算`)
         }
       }
     } catch { /* A* 失败就退回直线走 */ }
@@ -1745,6 +1762,7 @@ export class McBot extends EventEmitter {
       for (const k of ['forward', 'jump', 'back', 'left', 'right', 'sprint', 'sneak']) b.setControlState(k, false)
       sprinting = false
     }
+    let replanCount = 0              // 部分路径重算次数（Baritone repath）
     let escapeTarget = null          // 深水逃生：当前要游向的陆地格
     let escapeTicks = 0              // 逃生已用 tick（防找不到陆地时无限游）
     try {
@@ -1784,6 +1802,24 @@ export class McBot extends EventEmitter {
                Math.hypot(pos.x - waypoints[waypointIdx].x, pos.z - waypoints[waypointIdx].z) <= 1.2) {
           waypointIdx++
           tracker.reset()  // 换段 = 新的一段 movement，重置卡住计数（Baritone onChangeInPathPosition）
+        }
+        /* 🟢 Baritone 的 repath：部分路径走完了就**从当前位置重新算一段**，
+         *    而不是傻傻直线冲向终点（旧行为 = 撞墙/卡住 30 秒）。
+         *    这里最多重算 6 次、每次至少推进 1 格，避免原地反复重算耗光预算。 */
+        if (waypointIdx >= waypoints.length && waypointsPartial && !(Math.hypot(pos.x - dest.x, pos.z - dest.z) <= arrive)) {
+          if (replanCount < 6) {
+            replanCount++
+            try {
+              const next = planFrom({ x: Math.floor(pos.x), y: Math.floor(pos.y), z: Math.floor(pos.z) })
+              const thinned = next.path.filter((_, i) => i % 2 === 0 || i === next.path.length - 1)
+              if (thinned.length >= 2) {
+                waypoints = thinned.map((p) => ({ x: p.x + 0.5, y: p.y, z: p.z + 0.5 }))
+                waypointIdx = 1
+                waypointsPartial = Boolean(next.partial)
+                tracker.reset()
+              } else waypointsPartial = false   // 再也算不出路，退回直线
+            } catch { waypointsPartial = false }
+          } else waypointsPartial = false
         }
         const aim = waypointIdx < waypoints.length ? waypoints[waypointIdx] : dest
         const aimLineRef = waypointIdx > 0 && waypointIdx <= waypoints.length ? waypoints[waypointIdx - 1] : lineRef

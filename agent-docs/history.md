@@ -74,6 +74,23 @@ S4/S5 修好后，`src/version-prompt.mjs` 里"`mc_move/mc_act/mc_build` 还不�
 | P3 | `dev-docs/prompt/version.md` 同步 | 该文件是正文镜像，两边必须逐字一致 |
 | P4 | selfcheck 三条断言改为校验**新语义**（`优先用它们`/`明确报错`/`能力有边界`），不再钉旧文字 | 断言应防回归，而不是钉住某一版文案 |
 
+### A10. beta.10 第二轮对照 Baritone 的寻路重做（2026-11-29）
+
+对照源码（`master` 分支实测可下载）：
+`src/main/java/baritone/pathing/calc/AStarPathFinder.java`、`pathing/movement/MovementHelper.java`、
+`behavior/PathingBehavior.java`。
+
+| # | Baritone 机制 | 我们原来的缺陷 | 改法 |
+| --- | --- | --- | --- |
+| B1 | `bestSoFar[i]` 多系数择优 + `failing` 状态 + primary/failure 双超时（AStarPathFinder:57-160） | A* 只认"找到终点"，超时/节点上限一到就 `return {found:false, path:[]}` ⇒ `walkTo` 退回直线硬撞 | `findPathAStar` 返回**部分路径**（`partial:true`，取 h + g/最大系数 最优的节点展开）；门槛从 Baritone 的 `> MIN_DIST_PATH²`(25) 放宽到 `≥1` 格（我们的 A* 只在 ≤48 格里跑，5 格门槛会让"走了 3~4 格"也白算）。新增 `partial` 选项可关掉 |
+| B2 | `openSet.update()`（BinaryHeapOpenSet） | MinHeap 无 update，节点代价改进后**再 push 一份**，open 里堆同名节点、靠 closed 事后丢弃 | MinHeap 加 `heapIdx` + `#siftUp/#siftDown` + `update()`；push/pop 同步回写下标 |
+| B3 | `canWalkThroughBlockState`：木门/栅栏门 = YES（可推过去），铁门 = NO（MovementHelper:134-140） | 门/栅栏门一律 `return false`（当墙）⇒ 房子里、村庄里绕大圈、门口卡住 | 木门与栅栏门放行；铁门、铁活板门、活板门仍阻挡 |
+| B4 | `ActionCosts.WALK_ONE_IN_WATER`(9.091) ≫ `WALK_ONE_BLOCK`(4.633) | A* 邻居代价恒定 `WALK_ONE_BLOCK`，等于告诉寻路"涉水和走路一样便宜" | 邻居检测脚/身是否水体，是则按水中代价计价 ⇒ A* 主动绕开水塘 |
+| B5 | `PathingBehavior` 的 repath（路径被破坏/走完就重算） | 部分路径**走完就没了**，`aim` 落回 `dest` ⇒ 又变回直线硬撞 | `walkTo` 记录 `waypointsPartial`，走完且未到达时用 `planFrom(当前格)` 重算，最多 6 次后放弃并退回直线 |
+
+验证：自检 1092 ✅ / 7 ❌（7 条为既有基线）。另加离线回归：60×60 对角 121 格/3721 节点/25ms；
+20×20 带墙地图能绕到 x=9 的门口再抵达；`timeoutMs:5` 的 200×200 场景旧实现返回空路径，新实现返回 31 格部分路径。
+
 ### A9. beta.9 生存三修（2026-11-29，`full-function-test-2026-11-29.md`）
 
 | # | 现象（报告条目） | 根因 | 修法 |

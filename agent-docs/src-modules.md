@@ -48,12 +48,18 @@
   水中 9.091 / 潜行 15.385 / 上梯 8.511 / 下梯 6.667 / 跳跃 2.79 / 放置≈20；`fallCost()` 复刻
   `distanceToTicks` 的自由落体反解。**冲刺必须比走路便宜**——否则 A* 永远不会选冲刺。
 - **方块判定**：`canWalkThrough/canWalkOn/canPlaceAgainst/avoidWalkingInto`，名称关键词缓存上限 4096；
-  关着的门/栅栏门/活板门、仙人掌/岩浆块/岩浆/蛛网/岩浆块一律阻挡；液体返回 `'maybe'` 交给上层决定。
+  **木门/栅栏门视为可穿行**（Baritone `canWalkThroughBlockState` 的 YES：能推过去），**铁门/铁活板门/活板门仍阻挡**；
+  仙人掌/岩浆块/岩浆/蛛网一律阻挡（beta.10 前把所有门都当墙，进房子/村子会绕大圈）。
 - **启发式**：`octileDistance / goalHeuristic` = 勾股+曼哈顿混合（Baritone `GoalXZ.calculate`），
   比纯曼哈顿更接近可对角行走的最短距离。
-- **`MinHeap`**：手写二叉最小堆，按 `f=g+h` 排序（对应 Baritone `BinaryHeapOpenSet`）。
-- **`findPathAStar({start,goal,neighbors,maxNodes,timeoutMs})`**：简化 A*（无 decrease-key；重复入堆时靠
-  `best` map 跳过旧节点），返回 `{found,path,nodes,truncated}`；`walkTo` 用它做 ≤48 格兜底绕障 (8000 节点/100ms)。
+- **`MinHeap`**：手写二叉最小堆，按 `f=g+h` 排序（对应 Baritone `BinaryHeapOpenSet`）；维护 `heapIdx`，
+  **`update()` 让堆里的节点按新 f 原地上浮/下沉**（beta.10 之前是重复 push，open 集合里堆同名节点白算）。
+- **`findPathAStar({start,goal,neighbors,maxNodes,timeoutMs,partial})`**：A*，返回
+  `{found,path,nodes,truncated,partial}`。**算不到终点时返回部分路径**（Baritone `bestSoFar`：每个
+  `COEFFICIENTS[i]` 各记一个最优节点、最后取 `h + g/最大系数` 最小者展开）；`partial:false` 可关掉。
+  `walkTo` 用它做 ≤48 格兜底绕障（8000 节点/100ms），并在部分路径走完后用 `planFrom(当前格)` **repath**（≤6 次）。
+- **邻居代价**：`walkTo` 的 A* 邻居对脚/身在水体的格子按 `COSTS.WALK_ONE_IN_WATER`(9.091) 计价，
+  让寻路主动绕开水塘而不是直线游过去。
 - **`snapStartPosition`**：Baritone `pathStart()` 的 issue #209 修法——脚下不可站时从 3×3 里挑
   "可站+身体可通过+离真实位置近"的邻格；跳跃中则取 `feet.down()`。
 - **`scanAhead`**：前方 0.9 格的地面/深水/危险/障碍预检（对应 Baritone `MovementHelper`）。
