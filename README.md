@@ -7,7 +7,6 @@
 # dsh-minecraft-bot
 
 **[English ↓](#english)** · 中文 · [![CI](https://github.com/wenwen3568/dsh-minecraft-bot/actions/workflows/ci.yml/badge.svg)](https://github.com/wenwen3568/dsh-minecraft-bot/actions/workflows/ci.yml)
-[![Listed on dsh-plugin.org](https://dsh-plugin.org/badges/listed.svg)](https://dsh-plugin.org/plugins/wenwen3568/dsh-minecraft-bot)
 
 **让 DSH 玩 MC** —— 一个 DSH（DeepSeek Harness）原生插件
 把一台无头 Minecraft 机器人（mineflayer）跑在 DSH 进程里，让它进入到MC服务器中，通过工具调用与世界和玩家交互，完成创造、生存任务。
@@ -33,7 +32,7 @@
 > **它们已经打包在本插件里，装本插件就自动带上、进服自动生效**，你不需要另外安装。
 > 详见后文「[生存玩法](#生存玩法工作台合成与插件能力)」。
 
-> ⚠️ **当前为预览版 `0.2.0-beta.5`**
+> ⚠️ **当前为预览版 `0.2.0-beta.10`**
 >
 > 预览版，面向 DSH **0.2.0-rc.2 及以上**（含 0.2.1-rc.2）。0.2.0 正式版功能尚未全部完成，本版本先行发布已完成功能，以及支持 DSH 0.2.0-rc.2 / 0.2.1-rc.2 和 DSH Desktop。**预览版可能存在未知问题，如遇到请向我们反馈。**
 >
@@ -64,7 +63,19 @@
 
 ---
 
-### 安装
+## 安装
+
+> ⚠️ 需要重启
+>
+> 无论你从何种方式安装本插件，安装完成后，为保证所有功能正常，务必完全重启DSH实例。
+
+对你的 AI 说：`帮我安装插件 github:wenwen3568/dsh-minecraft-bot`
+
+### DSH 插件管理
+
+在 DSH 主界面找到“插件”，点击打开插件页面，点击“添加插件”按钮，在输入框中输入 `github:wenwen3568/dsh-minecraft-bot`，点击安装。
+
+### 手动安装
 
 本插件的 github 地址为 https://github.com/wenwen3568/dsh-minecraft-bot ，npm 包名为 `dsh-minecraft-bot`。
 
@@ -72,17 +83,15 @@
 
 > 此处 profile 以 web 为例。DSH Desktop 的 profile 为 desktop，如果你使用了自己定义的 profile，情况有所不同。
 
-从 github 仓库安装（**推荐**，无需等 npm 发布）：
+**从 GitHub 仓库安装**（当前唯一可用的方式）：
 
 ```bash
 dsh plugin --profile web add github:wenwen3568/dsh-minecraft-bot
 ```
 
-从 npm 安装（**暂不可用**）：
-
-```bash
-dsh plugin --profile web add dsh-minecraft-bot@^0.2.0-beta.5
-```
+> ⚠️ **本插件目前尚未发布到 npm**，`npm:dsh-minecraft-bot` 会安装失败（404）。
+> 请务必使用上面的 `github:` 方式。也可以直接在 [Releases](https://github.com/wenwen3568/dsh-minecraft-bot/releases)
+> 页面下载最新版本的 `dsh-minecraft-bot-<版本>.zip`。
 
 别忘了重启DSH。
 
@@ -105,7 +114,7 @@ dsh plugin --profile web add dsh-minecraft-bot@^0.2.0-beta.5
 
 ## 生存玩法：工作台合成与插件能力
 
-> 从 `0.2.0-beta.5` 开始，助理**真的会做东西**了 —— 不只是挖和放，而是能砍树 → 做木板 → 做木棍 →
+> 助理**真的会做东西** —— 不只是挖和放，而是能砍树 → 做木板 → 做木棍 →
 > 造工作台 → 合成工具/装备/熔炉，整条链路自己走完。
 
 ### 它现在会做什么
@@ -128,7 +137,7 @@ dsh plugin --profile web add dsh-minecraft-bot@^0.2.0-beta.5
 
 | 插件（自动装） | 提供的能力 | 万一没装上 |
 | --- | --- | --- |
-| `mineflayer-pathfinder` | 走路会**绕障碍、上下坡**，不撞墙 | 直线走，卡住就跳 |
+| `mineflayer-pathfinder` | 走路会**绕障碍、上下坡**，不撞墙 | 用内置寻路（同样会绕障，见下方说明） |
 | `mineflayer-tool` | 挖方块自动换**最合适**的工具（认附魔/耐久） | 用背包里第一把能挖的 |
 | `mineflayer-auto-eat` | **饿了自己吃**东西 | 得你叫它吃 |
 | `mineflayer-collectblock` | 就近采集更稳 | 逐个走过去再挖 |
@@ -136,6 +145,20 @@ dsh plugin --profile web add dsh-minecraft-bot@^0.2.0-beta.5
 
 > ✅ **验证过的**：干净环境里只装本插件一个包，五个插件全部自动装上（114 个包 / 14 秒），
 > 连真服后 5/5 全部挂载成功。所以正常情况下你**什么都不用做**。
+
+### 内置寻路：没装 pathfinder 也不会"直线硬撞"
+
+参考 [Baritone](https://github.com/cabaletta/baritone) 的寻路/走路机制实现了一套内置兜底，
+即使 `mineflayer-pathfinder` 因为网络原因没装上，走路的体验依然可用：
+
+| 场景 | 行为 |
+| --- | --- |
+| 前面有墙/山 | 自动算路绕过去（小范围 48 格内用内置 A*） |
+| 路程太长一次算不完 | 先走"能算出来的那段"，到了再**重新算下一段**（不会一站发呆） |
+| 遇到木门 / 栅栏门 | 直接穿过去（以前当墙，进房子会绕大圈） |
+| 前面有水塘 | **优先绕开**（水里移动代价约为陆地两倍） |
+| 掉进深水 | 先找最近的岸、浮起来游上岸，不会一路沉底 |
+| 卡住了 | 分级处理：先跳 → 再侧移绕开 → 实在不行才放弃并说明原因 |
 
 之所以写成 `optionalDependencies` 而不是 `dependencies`：某个插件装不上（网络、平台、版本冲突）
 时，**不能因此让整个插件装不了**。少一个只是那项能力降级，其余照常工作，不会报错。
@@ -215,8 +238,10 @@ CI 跑的就是这两条（`.github/workflows/ci.yml`）：**ubuntu（Node 22 / 
   名字必须是 `NPM_TOKEN`，值是 npm 的 Automation token。
 - 也可以**在本机手动发**（不依赖任何 secret）：`npm login` 后跑 `npm run publish:npm`
   —— 前置校验、失败即停、默认要确认，细则见 `agent-docs/release.md`。
-- **每个版本改了什么**见 [`CHANGELOG.md`](CHANGELOG.md)（`0.2.0-beta.5`：新增工作台合成 / 冶炼 / 插件集成，
-  修复创造模式移动卡住；`0.2.0-beta.3`：新增联网搜索 / 网页抓取 / 规则查看 / 文件系统工具、
+- **每个版本改了什么**见 [`CHANGELOG.md`](CHANGELOG.md)（`0.2.0-beta.10`：再次对照 Baritone 重做寻路
+  ——算不出完整路线时先走部分路径再重算、木门/栅栏门可穿行、水面成绕路理由；`0.2.0-beta.9`：修深水寻路溺亡、
+  放置偶发 "block is still air"、掉落物误报；`0.2.0-beta.8`：修 beta.7 安装后插件整块加载失败；
+  `0.2.0-beta.5`：新增工作台合成 / 冶炼 / 插件集成，修复创造模式移动卡住；`0.2.0-beta.3`：新增联网搜索 / 网页抓取 / 规则查看 / 文件系统工具、
   MC 模式工具面调整，修 DSH 0.2.1-rc.2 上新建会话报错；`0.2.0-beta.2`：修新 DSH 上装不上 / 跑不起来、
   新增 MC+模式、连接类工具收口；`0.1.7`：修 1.21/1.21.1 进服掉线、断线状态不同步、`mc_events` 等待堵住唤醒；
   `0.1.6`：修皮肤站登录 400；`0.1.5`：修"连不存在的服把整个 DSH 搞崩"、`mc_lan` 只留局域网公告、新增 `mc_ping`）。
@@ -288,7 +313,7 @@ players through tool calls to build, survive and finish tasks.
 > automatically on spawn. You do not install them separately.
 > See [Survival gameplay](#survival-gameplay-workbench-crafting-and-plugin-capabilities) below.
 
-> ⚠️ **Preview release `0.2.0-beta.5`**
+> ⚠️ **Preview release `0.2.0-beta.10`**
 >
 > For DSH **0.2.0-rc.2 and above** (including 0.2.1-rc.2). Not all 0.2.0 features are finished; this
 > release ships what is done, plus support for DSH 0.2.0-rc.2 / 0.2.1-rc.2 and DSH Desktop. **A preview
@@ -332,32 +357,30 @@ players through tool calls to build, survive and finish tasks.
 >
 > However you install the plugin, fully restart the DSH instance afterwards so every feature works.
 
-Tell your agent: *"install the plugin `npm:dsh-minecraft-bot@^0.2.0-beta.5`"*
+Tell your agent: *"install the plugin `github:wenwen3568/dsh-minecraft-bot`"*
 
 ### DSH plugin manager
 
-Open **Plugins** from the DSH main UI, click **Add plugin**, enter `dsh-minecraft-bot@^0.2.0-beta.5`, and
+Open **Plugins** from the DSH main UI, click **Add plugin**, enter `github:wenwen3568/dsh-minecraft-bot`, and
 install.
 
 ### Manual install
 
-The GitHub repo is https://github.com/wenwen3568/dsh-minecraft-bot ; the npm package name is `dsh-minecraft-bot`.
-The package name uses an **underscore** while the repo name uses **hyphens** — that is the npm/GitHub
-convention, not a typo.
+The GitHub repo is https://github.com/wenwen3568/dsh-minecraft-bot ; the package name is `dsh-minecraft-bot`.
+> Both the package name and the repo name now use **hyphens** (`dsh-minecraft-bot`); the old
+> `dsh_minecraft_bot` is a historical name only.
 
 > The profile below is `web`. DSH Desktop's profile is `desktop`; a custom profile is different.
 
-Install from the GitHub repo (**recommended**; no need to wait for an npm release):
+**Install from the GitHub repo** (currently the only supported way):
 
 ```bash
 dsh plugin --profile web add github:wenwen3568/dsh-minecraft-bot
 ```
 
-Install from npm (**once published**):
-
-```bash
-dsh plugin --profile web add dsh-minecraft-bot@^0.2.0-beta.5
-```
+> ⚠️ **This plugin is not published to npm yet** — `npm:dsh-minecraft-bot` will fail with a 404.
+> Use the `github:` form above, or grab `dsh-minecraft-bot-<version>.zip` from the
+> [Releases](https://github.com/wenwen3568/dsh-minecraft-bot/releases) page.
 
 Don't forget to restart DSH.
 
@@ -378,7 +401,7 @@ Outside these two modes, other modes no longer expose MC-play tools (MC admin to
 
 ## Survival gameplay: workbench crafting and plugin capabilities
 
-> Since `0.2.0-beta.5` the agent **actually makes things** — not just digging and placing, but the
+> The agent **actually makes things** — not just digging and placing, but the
 > whole chain: chop a tree → planks → sticks → build a crafting table → craft tools, gear, a furnace.
 
 ### What it can do now
@@ -497,9 +520,13 @@ first (`prepublishOnly`) — **a broken tree cannot be published**.
 - You can also **publish from your own machine** (no secret needed): `npm login`, then
   `npm run publish:npm` — pre-flight checks, stops on failure, asks for confirmation by default;
   details in `agent-docs/release.md`.
-- **What changed in each version** — see [`CHANGELOG.md`](CHANGELOG.md) (`0.2.0-beta.5`: web search,
-  web fetch, rules inspection and filesystem tools, MC-mode toolset changes, fix for session creation
-  errors on DSH 0.2.1-rc.2; `0.2.0-beta.2`: fixes so it installs / runs on the new DSH, new MC+ mode,
+- **What changed in each version** — see [`CHANGELOG.md`](CHANGELOG.md) (`0.2.0-beta.10`: pathfinding
+  rebuilt against Baritone — partial paths with re-planning, wooden doors/fence gates walkable, water
+  preferred to be avoided; `0.2.0-beta.9`: fix drowning in deep water, intermittent "block is still air"
+  on placement, false "drop never arrived"; `0.2.0-beta.8`: fix the whole plugin failing to load after
+  installing beta.7; `0.2.0-beta.5`: crafting table / smelting / plugin integration, fix creative-mode
+  movement getting stuck; `0.2.0-beta.3`: web search, web fetch, rules inspection and filesystem tools,
+  MC-mode toolset changes, fix for session creation errors on DSH 0.2.1-rc.2; `0.2.0-beta.2`: fixes so it installs / runs on the new DSH, new MC+ mode,
   connection tools consolidated; `0.1.7`: 1.21/1.21.1 disconnect, connection state out of sync,
   `mc_events` wait blocking wake-ups; `0.1.6`: skin-site login 400; `0.1.5`: crash on a non-existent
   server, `mc_lan` kept to LAN announcements, new `mc_ping`).
