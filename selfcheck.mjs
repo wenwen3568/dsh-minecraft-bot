@@ -466,6 +466,27 @@ console.log('\n--- 工具面（share 移除 / present 接入）---')
               console.log(`  ${sp === true && noSp === false ? '✅' : '❌'} 🟢 疾跑由调用方许可决定（旧逻辑拿 1~2 格外的点判 >3 格 ⇒ 从不疾跑，慢 23%）`)
               const coreSrc3 = rfTop(new URL('./src/core.mjs', import.meta.url), 'utf8')
               console.log(`  ${/sprintOk/.test(coreSrc3) && /bearNext - bearNow/.test(coreSrc3) ? '✅' : '❌'} 🟢 疾跑按"前方航向是否笔直"决策（拐弯前提前收速）`)
+            // 直线捷径（LOS）+ 路径拉直（string pulling）
+            {
+              const air2 = { name: 'air', boundingBox: 'empty' }
+              const stone2 = { name: 'stone', boundingBox: 'block' }
+              const flat2 = { blockAt: (v) => (v.y <= 0 ? stone2 : air2) }
+              const losFlat = M.lineOfSightWalk(flat2, { x: 0.5, y: 1, z: 0.5 }, { x: 40.5, y: 1, z: 40.5 })
+              const wall2 = { blockAt: (v) => { const x = Math.floor(v.x), y = Math.floor(v.y), z = Math.floor(v.z); if (y <= 0) return stone2; if (x === 10 && z >= 0 && z <= 20 && y <= 4) return stone2; return air2 } }
+              const losWall = M.lineOfSightWalk(wall2, { x: 0.5, y: 1, z: 0.5 }, { x: 20.5, y: 1, z: 0.5 })
+              console.log(`  ${losFlat === true && losWall === false ? '✅' : '❌'} 🟢 直线视线检测：平地判通、中间有墙判不通（开阔地直接走，不跑 A*）`)
+              // 斜穿墙角必须判不通，否则"看着是直路，走过去卡墙角"
+              const corner2 = { blockAt: (v) => { const x = Math.floor(v.x), y = Math.floor(v.y), z = Math.floor(v.z); if (y <= 0) return stone2; if (x === 5 && z <= 5 && y <= 3) return stone2; return air2 } }
+              const losCorner = M.lineOfSightWalk(corner2, { x: 0.5, y: 1, z: 0.5 }, { x: 10.5, y: 1, z: 10.5 })
+              console.log(`  ${losCorner === false ? '✅' : '❌'} 🔴 斜穿墙角判不通（对角采样时要求一侧拐角格可站）`)
+              // 拉直：61 个路点应被压到个位数
+              const pr = M.findPathAStar({ start: { x: 0, y: 1, z: 0 }, goal: { x: 40, y: 1, z: 40 }, neighbors: (n) => M.walkNeighbors(flat2, n), maxNodes: 60000, timeoutMs: 1000, partial: true })
+              const sm = M.smoothPath(flat2, pr.path)
+              console.log(`  ${sm.length <= 4 && sm[sm.length - 1].x === pr.path[pr.path.length - 1].x ? '✅' : '❌'} 🟢 路径拉直（string pulling）：${pr.path.length} 路点 → ${sm.length} 路点`)
+              const coreSrc4 = rfTop(new URL('./src/core.mjs', import.meta.url), 'utf8')
+              console.log(`  ${/lineOfSightWalk\(b, fromCell, dest/.test(coreSrc4) && /if \(directOk\)/.test(coreSrc4) && /waypointIdx = 0/.test(coreSrc4) ? '✅' : '❌'} 🟢 walkTo 先试直线：看得见终点就跳过 A*`)
+              console.log(`  ${/smoothPath\(b, astar\.path\)/.test(coreSrc4) ? '✅' : '❌'} 🟢 walkTo 对 A* 结果做拉直（repath 后同样处理）`)
+            }
             }
           }
           console.log(`  ${/replanCount < 6/.test(coreSrc2) && /waypointsPartial/.test(coreSrc2) ? '✅' : '❌'} 🟢 部分路径走完后从当前位置 repath（Baritone repath，最多 6 次）`)

@@ -405,6 +405,85 @@ export function coordHash (x, y, z) {
   return cx * HASH_X + cz * HASH_Z + cy
 }
 
+/**
+ * 从 `from` 到 `to` 能不能**直着走过去**（近似视线检测）。
+ * 用途有二：① 开阔地目标直接走，**根本不跑 A***；② 把 A* 的折线拉直（string pulling）。
+ *
+ * 沿直线每 `step` 格采样一次，在每一列里找"离当前高度最近的可站立层"（只允许上下 1 格，
+ * 因为走路本来就只能迈一格台阶）。任一处没有可站立层，或者高度接不上，就判定走不通。
+ *
+ * @param {object} bot mineflayer bot（只用 blockAt）
+ * @param {{x:number,y:number,z:number}} from 起点（y = 脚所在方块层）
+ * @param {{x:number,y:number,z:number}} to 终点
+ * @param {{step?:number}} [opts]
+ * @returns {boolean}
+ */
+export function lineOfSightWalk (bot, from, to, opts = {}) {
+  if (!from || !to) return false
+  const step = opts.step ?? 0.45
+  const dx = to.x - from.x, dz = to.z - from.z
+  const dist = Math.hypot(dx, dz)
+  if (!(dist > 1e-3)) return true
+  const at = (x, y, z) => { try { return bot?.blockAt?.(new Vec3(x, y, z)) ?? null } catch { return null } }
+  const standable = (x, y, z) => {
+    if (blockProfile(at(x, y - 1, z)).walkOn !== true) return false
+    const b1 = blockProfile(at(x, y, z))
+    const b2 = blockProfile(at(x, y + 1, z))
+    if (b1 !== NULL_PROFILE && !b1.walkThrough) return false
+    if (b2 !== NULL_PROFILE && !b2.walkThrough) return false
+    if (b1.avoid || b2.avoid) return false
+    return true
+  }
+  let y = Math.floor(from.y)
+  let prevX = Math.floor(from.x), prevZ = Math.floor(from.z)
+  const n = Math.max(1, Math.ceil(dist / step))
+  for (let i = 1; i <= n; i++) {
+    const t = i / n
+    const x = Math.floor(from.x + dx * t)
+    const z = Math.floor(from.z + dz * t)
+    let next = null
+    for (const dy of [0, 1, -1]) {
+      if (standable(x, y + dy, z)) { next = y + dy; break }
+    }
+    if (next === null) return false
+    /* 🔴 斜穿墙角保护：采样的两格如果 x/z **同时**变了，说明这一步是对角跳，
+     *    必须至少有一侧的"拐角格"也能站——否则直线会从墙的棱角上蹭过去，
+     *    表现就是"看着是直路，走过去却卡在墙角"。 */
+    if (x !== prevX && z !== prevZ) {
+      if (!standable(x, next, prevZ) && !standable(prevX, next, z)) return false
+    }
+    y = next
+    prevX = x; prevZ = z
+  }
+  // 终点那层得对得上（允许 1 格误差），否则"看得见"不等于"站得到"
+  return Math.abs(y - Math.floor(to.y)) <= 1
+}
+
+/**
+ * 把 A* 出来的折线**拉直**（经典 string pulling）：
+ * 从当前点试着跳到最远的、能直着走过去的那个点，中间那些没用的拐点全扔掉。
+ * 好处：路点大幅减少 → 走路更接近直线、不会"一格一拐"，也不会因为频繁换段而反复重置卡住计数。
+ * @param {object} bot
+ * @param {Array<{x:number,y:number,z:number}>} path
+ * @param {{maxSkip?:number, step?:number}} [opts]
+ * @returns {Array<{x:number,y:number,z:number}>}
+ */
+export function smoothPath (bot, path, opts = {}) {
+  if (!Array.isArray(path) || path.length <= 2) return Array.isArray(path) ? path : []
+  const maxSkip = opts.maxSkip ?? 32
+  const out = [path[0]]
+  let i = 0
+  while (i < path.length - 1) {
+    let j = Math.min(path.length - 1, i + maxSkip)
+    for (; j > i + 1; j--) {
+      if (lineOfSightWalk(bot, path[i], path[j], opts)) break
+    }
+    out.push(path[j])
+    i = j
+  }
+  return out
+}
+
 /** 八方向（含四个对角）。Baritone 的 `Moves` 也包含对角移动，只走四方向会走成楼梯。 */
 export const DIRS8 = Object.freeze([[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]])
 
