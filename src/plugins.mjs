@@ -179,6 +179,32 @@ export function guardToolPlugin (bot) {
  * @param {{ only?: string[], log?: (line:string)=>void }} [opts]
  * @returns {Promise<{loaded:string[], skipped:Array<{key:string,reason:string}>, failed:Array<{key:string,error:string}>}>}
  */
+/**
+ * 自动进食的**默认策略**（beta.13 起默认开启）。
+ *
+ * 🔴 为什么改默认值：真机反馈"自动进食默认关闭"是个坑——饥饿值低时不能疾跑、
+ *    不能回血，玩家得手动 `mc_plugins{eat:{action:"enable"}}` 才正常。
+ *    生存场景下"不给吃"没有任何好处，所以改成默认开。
+ * ⚠️ 但**不能乱吃贵重的**：金苹果 / 附魔金苹果 / 金胡萝卜默认排除（这些是留着急救或交易的）。
+ *    想全部放开就 `mc_plugins{eat:{action:"opts",opts:{bannedFood:[]}}}`。
+ * @returns {boolean} 是否成功开启（插件还没就绪时返回 false，调用方可以晚点再试）
+ */
+export function enableAutoEatDefaults (bot, { log = () => {} } = {}) {
+  const ae = bot?.autoEat
+  if (!ae) return false
+  try {
+    if (typeof ae.setOpts === 'function') {
+      ae.setOpts({ minHunger: 18, bannedFood: ['golden_apple', 'enchanted_golden_apple', 'golden_carrot'] })
+    }
+    if (typeof ae.enableAuto === 'function') ae.enableAuto()
+    log('自动进食已默认开启（minHunger=18；金苹果/附魔金苹果/金胡萝卜已被排除）')
+    return true
+  } catch (e) {
+    log(`自动进食默认开启失败（不影响其它功能）：${String(e?.message ?? e).slice(0, 120)}`)
+    return false
+  }
+}
+
 export async function attachPlugins (bot, { only = null, log = () => {} } = {}) {
   const report = { loaded: [], skipped: [], failed: [] }
   if (!bot || typeof bot.loadPlugin !== 'function') {
@@ -217,6 +243,19 @@ export async function attachPlugins (bot, { only = null, log = () => {} } = {}) 
     if (guardToolPlugin(bot)) report.guarded = 'tool'
   } catch (e) {
     log(`给 tool 插件加守卫失败（不影响使用）：${String(e?.message ?? e).slice(0, 120)}`)
+  }
+  /* 自动进食默认开启：`loadPlugin` 是**排队**到 inject_allowed 才真正生效的，
+   * 此刻 bot.autoEat 可能还不存在，所以要重试几拍（最多 ~10 秒），不阻塞调用方。 */
+  if (report.loaded.includes('autoeat')) {
+    let tries = 0
+    const tryEnable = () => {
+      if (bot.autoEat) {
+        if (enableAutoEatDefaults(bot, { log })) report.autoEatDefault = true
+        return
+      }
+      if (++tries <= 20) setTimeout(tryEnable, 500)
+    }
+    tryEnable()
   }
   return report
 }

@@ -74,6 +74,73 @@ S4/S5 修好后，`src/version-prompt.mjs` 里"`mc_move/mc_act/mc_build` 还不�
 | P3 | `dev-docs/prompt/version.md` 同步 | 该文件是正文镜像，两边必须逐字一致 |
 | P4 | selfcheck 三条断言改为校验**新语义**（`优先用它们`/`明确报错`/`能力有边界`），不再钉旧文字 | 断言应防回归，而不是钉住某一版文案 |
 
+### A13. beta.13 真机反馈修复：深水溺亡根因 / 掉落误报 / 自动进食 / 卡住重算（2026-11-29）
+
+用户在真实服务器上跑了一整条生存链路（收木头→合成→挖矿→冶炼→搭平台），
+反馈了 5 个坑。**其中"跨水域溺亡"我上一版以为是"掉进去游不出来"，其实是判据算错了——根本没掉进去就该判深水。**
+
+#### A13.1 🔴 深水溺亡的真根因：`scanAhead` 的"水深"算错了
+
+旧代码：
+
+```js
+if (isLiquid(blk)) { if (waterDepth === 0) waterDepth = -dy + 1; continue }
+```
+
+它记的是**第一格液体所在的高度**，不是水深。**水面与岸边同高**（最常见）时 `dy = -1 ⇒ 0`，
+于是 `deepWater = waterDepth > 1` 判 false ⇒ 深水当浅水 ⇒ 径直走进去、沉底溺亡。
+
+新判据不看"深度数字"，看**有没有落脚点**：
+
+```js
+const wetHere = liquidAt(base) || liquidAt(base - 1)
+const footing = solidAt(base - 1) || solidAt(base - 2)
+deepWater: wetHere && !footing
+```
+
+与 `walkNeighbors` 要求 `foot.walkOn === true` 完全一致（两处判据不能再打架）。
+
+> ⚠️ 踩坑：`isLiquid(block)` 收的是**方块对象**（内部 `nameOf`），传 `.name` 字符串会永远 false，
+> 第一次改完自检就红在这。写这类 helper 要看清签名。
+
+#### A13.2 新增"岸上拒绝下水"护栏
+
+比"掉进去再游出来"更好的是**根本不下去**：`ahead.deepWater && !inLiquid && !destInLiquid`
+⇒ 停住并返回 `reason: 'deepWaterAhead'` + `hint`（告诉模型绕到同侧或用 tp）。
+
+#### A13.3 逃生逻辑本身也有洞
+
+- 搜岸半径只有 6 格 ⇒ 河/湖中央必然 `null` ⇒ 旧版直接 `release()` 返回。
+  **人在水里、手一松就沉**。现在渐进 6 → 14 → 24。
+- `release()` 增加 `{keepFloating}`：水里放弃时**保留 jump**，别沉底。
+
+#### A13.4 🔴 "掉落没进包"是误报：判定用错了东西
+
+`countGain` 靠 `BLOCK_TO_DROP` 手工表猜掉落物名，而这张表**不可能穷举**
+（草方块→泥土、黏土→黏土球、树叶→树苗+木棍、西瓜→西瓜片、书架→书…）。
+表里没有的方块 ⇒ 显示 0 ⇒ 报"已挖，但掉落没进包"，**东西其实已经在包里**。
+
+改为 `inventoryDiff(before, after)`：只看"真的多了什么"。真没拿到时区分**背包满**
+（可操作）与"地上没找到掉落物"。`mc_dig` 的 autoPickup 也放宽成"附近掉落物全捡"。
+
+> 教训：**不要用"预期值"去验证副作用，要直接观测真实状态**。手工映射表是负债。
+
+#### A13.5 顺手揪出的静默错：`isLiquid(x.name)` 永远 false
+
+排 A13.1 时发现三处 `isLiquid(blk.name)`。`isLiquid` 内部走 `nameOf(block) = String(block?.name ?? '')`，
+传字符串 ⇒ `''` ⇒ **永远 false**。而本地的 `isAir` 恰恰收名字字符串 —— 两个 helper 参数类型不一致，
+写的时候很容易混。影响：`surfaceY(..., ignoreLiquid)` 把水面当固体、`canPlaceInto` 的液体兜底失效。
+已全改为传对象，并加自检正则断言（`isLiquid\([^)]*\.name`）挡住复犯。
+
+#### A13.6 自动进食默认开 / 卡住自动重算 / sequence 剩余步骤
+
+- 自动进食：`enableAutoEatDefaults()`，`minHunger: 18`，排除金苹果/附魔金苹果/金胡萝卜。
+  在 `attachPlugins` 结尾触发；因为 `loadPlugin` 是**排队**到 `inject_allowed` 才生效，
+  此时 `bot.autoEat` 可能还不存在 ⇒ 重试 20 次 × 500ms。
+- 卡住：用户的规避办法是"再发一次 mc_move"= 重新规划。现在二级处理就是**就地 `planFrom` 重算**
+  （直线捷径卡住时会切成绕障路），三级才侧移，四级放弃。
+- `runSequence`：`stopOnError` 仍默认 true，但返回 `notRun` + `hint`，说明第几步失败、还剩几步。
+
 ### A12. beta.12 第四轮寻路：直线捷径 + 路径拉直（2026-11-29）
 
 承接 A11（八方向 + 属性档案），这轮针对"**到达时间**"再抠两处。

@@ -486,6 +486,33 @@ console.log('\n--- 工具面（share 移除 / present 接入）---')
               const coreSrc4 = rfTop(new URL('./src/core.mjs', import.meta.url), 'utf8')
               console.log(`  ${/lineOfSightWalk\(b, fromCell, dest/.test(coreSrc4) && /if \(directOk\)/.test(coreSrc4) && /waypointIdx = 0/.test(coreSrc4) ? '✅' : '❌'} 🟢 walkTo 先试直线：看得见终点就跳过 A*`)
               console.log(`  ${/smoothPath\(b, astar\.path\)/.test(coreSrc4) ? '✅' : '❌'} 🟢 walkTo 对 A* 结果做拉直（repath 后同样处理）`)
+              // 🔴 beta.13 真机回归：深水判定 / 掉落误报 / 疾跑 / 卡住重算
+              {
+                const air3 = { name: 'air', boundingBox: 'empty' }
+                const stone3 = { name: 'stone', boundingBox: 'block' }
+                const water3 = { name: 'water', boundingBox: 'empty' }
+                // 水面与岸边同高 + 没有落脚点 ⇒ 必须判深水（旧版算成 0 判浅水 → 溺亡）
+                const deep3 = { blockAt: (v) => { const x = Math.floor(v.x), y = Math.floor(v.y); if (x <= 0) return y <= 62 ? stone3 : air3; if (y >= 59 && y <= 63) return water3; if (y <= 58) return stone3; return air3 } }
+                const shallow3 = { blockAt: (v) => { const x = Math.floor(v.x), y = Math.floor(v.y); if (x <= 0) return y <= 62 ? stone3 : air3; if (y === 63) return water3; if (y <= 62) return stone3; return air3 } }
+                const dDeep = M.scanAhead(deep3, { x: 0.5, y: 63, z: 0.5 }, { x: 1, z: 0 }, { distance: 0.9 })
+                const dShal = M.scanAhead(shallow3, { x: 0.5, y: 63, z: 0.5 }, { x: 1, z: 0 }, { distance: 0.9 })
+                console.log(`  ${dDeep.deepWater === true ? '✅' : '❌'} 🔴 水面与岸边同高也判成深水（旧版 waterDepth 算 0 → 误判浅水 → 走进去溺亡）`)
+                console.log(`  ${dShal.deepWater === false ? '✅' : '❌'} 🟢 1 格浅水仍判浅水（有落脚点，可以淌过去）`)
+                const coreSrc5 = rfTop(new URL('./src/core.mjs', import.meta.url), 'utf8')
+                console.log(`  ${/deepWaterAhead/.test(coreSrc5) ? '✅' : '❌'} 🔴 岸上就**拒绝走进深水**（reason=deepWaterAhead，不再"掉进去再游"）`)
+                console.log(`  ${/keepFloating/.test(coreSrc5) ? '✅' : '❌'} 🔴 水里放弃逃生时**保持上浮**（松开 jump 会沉底溺亡）`)
+                console.log(`  ${/radius: 14/.test(coreSrc5) && /radius: 24/.test(coreSrc5) ? '✅' : '❌'} 🟢 搜岸半径渐进 6 → 14 → 24（河中央也能找到岸）`)
+                const craftMod = await import('./src/craft.mjs')
+                const diffRes = craftMod.inventoryDiff({ stone: 5 }, { stone: 5, cobblestone: 2 })
+                console.log(`  ${diffRes.total === 2 && diffRes.byName.cobblestone === 2 ? '✅' : '❌'} 🔴 掉落判定改用**背包实际增量**（掉落表不可能穷举 ⇒ 旧版误报"没进包"）`)
+                console.log(`  ${/inventoryDiff\(before, inventoryCounts\(b\)\)/.test(coreSrc5) ? '✅' : '❌'} 🔴 mc_collect/mc_dig 都用增量判定，不再拿掉落表对名字`)
+                console.log(`  ${/enableAutoEatDefaults/.test(rfTop(new URL('./src/plugins.mjs', import.meta.url), 'utf8')) ? '✅' : '❌'} 🟢 自动进食**默认开启**（minHunger=18，排除金苹果/金胡萝卜）`)
+                console.log(`  ${/warnout|notRun/.test(coreSrc5) && /notRun/.test(coreSrc5) ? '✅' : '❌'} 🟢 mc_sequence 中途停下时说明**哪几步没跑**（不用改 stopOnError 或拆着调）`)
+                console.log(`  ${/就地重算/.test(coreSrc5) ? '✅' : '❌'} 🟢 卡住时**就地重算一条路**（等价于人工"再发一次 mc_move"，不必等指令）`)
+                // 🔴 isLiquid 收方块对象（内部 nameOf），传 .name 字符串会永远 false —— 这类静默错必须挡住
+                const badIsLiquid = [...coreSrc5.matchAll(/isLiquid\([^)]*\.name\s*\)/g)].map((m) => m[0])
+                console.log(`  ${badIsLiquid.length === 0 ? '✅' : '❌'} 🔴 全库没有 isLiquid(x.name) 这种**永远返回 false** 的误用${badIsLiquid.length ? '：' + badIsLiquid.join(', ') : ''}`)
+              }
             }
             }
           }

@@ -90,6 +90,28 @@ export function dropNamesFor (blockName) {
 }
 
 /**
+ * 背包**实际增量**（不看"应该掉什么"，只看真的多了什么）。
+ *
+ * 🔴 为什么必须有这个：`countGain` 靠 `BLOCK_TO_DROP` 手工映射来猜掉落物名，
+ *    而这张表**不可能穷举**（草方块→泥土、沙子→沙子、黏土→黏土球、树叶→树苗+木棍、
+ *    西瓜→西瓜片、书架→书……）。表里没有的方块就会被判成"掉落没进包"，
+ *    但东西其实已经在包里了 —— 用户实测就是这种**误报**。
+ *    判定"有没有捡到"必须用增量，而不是查表。
+ * @param {Record<string, number>} before
+ * @param {Record<string, number>} after
+ * @returns {{total:number, byName:Record<string, number>}}
+ */
+export function inventoryDiff (before, after) {
+  const byName = {}
+  let total = 0
+  for (const [n, c] of Object.entries(after ?? {})) {
+    const d = (Number(c) || 0) - (Number((before ?? {})[n]) || 0)
+    if (d > 0) { byName[n] = d; total += d }
+  }
+  return { total, byName }
+}
+
+/**
  * 采集前后背包里"目标物品"的增量（可能分散在多种掉落物上，如 1 原木 = 原木 + 树苗）。
  * @returns {number}
  */

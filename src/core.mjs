@@ -21,7 +21,7 @@ import vec3pkg from 'vec3'
 import { offlineUuid, dashUuid } from './accounts.mjs'
 import { supportedRange, isVersionSupported } from './mcversion.mjs'
 import { attachPlugins, hasPlugin, pluginStatus, pluginAvailability, autoEatControl } from './plugins.mjs'
-import { craftItem, craftPlan, listRecipes, findCraftingTable, countItem, inventoryCounts, countGain, dropNamesFor, pickFuel, CRAFTING_TABLE, FURNACE_NAMES } from './craft.mjs'
+import { craftItem, craftPlan, listRecipes, findCraftingTable, countItem, inventoryCounts, countGain, inventoryDiff, dropNamesFor, pickFuel, CRAFTING_TABLE, FURNACE_NAMES } from './craft.mjs'
 import { COST_INF, COSTS, COEFFICIENTS, MIN_DIST_PATH, MinHeap, MovementTracker, findPathAStar, avoidWalkingInto, calculateMoveCost, canWalkThrough, canWalkOn, canPlaceAgainst, findPlacePosition, generateMoveInputs, isStuck, isWater, isLava, isClimbable, snapStartPosition, scanAhead, findEscapeLand, walkNeighbors, octileDistance } from './movement-helper.mjs'
 import { EventEmitter } from 'node:events'
 import { createRequire } from 'node:module'
@@ -229,7 +229,8 @@ export function hasCoords (x, y, z) {
 const canPlaceInto = (blk) => {
   if (!blk) return false
   if (blk.boundingBox === 'empty') return true
-  return isAir(blk.name) || isLiquid(blk.name)     // 兜底：个别版本 boundingBox 可能不准
+  // 🔴 isLiquid 收**方块对象**（内部 nameOf），传 .name 会永远 false；isAir 是本地 helper 收名字
+  return isAir(blk.name) || isLiquid(blk)     // 兜底：个别版本 boundingBox 可能不准
 }
 
 /**
@@ -1573,7 +1574,7 @@ export class McBot extends EventEmitter {
   surfaceY (x, y0, z, bottom, top, ignoreLiquid = false) {
     const b = this.bot
     const at = (y) => b.blockAt(new Vec3(x, y, z))
-    const solid = (blk) => blk && !isAir(blk.name) && !(ignoreLiquid && isLiquid(blk.name))
+    const solid = (blk) => blk && !isAir(blk.name) && !(ignoreLiquid && isLiquid(blk))
     const blk0 = at(y0)
     if (blk0 === null) return null
     if (!solid(blk0)) {
@@ -1759,8 +1760,11 @@ export class McBot extends EventEmitter {
     let sidestepDir = 1
     let stuckAttempts = 0
     let sprinting = false
-    const release = () => {
-      for (const k of ['forward', 'jump', 'back', 'left', 'right', 'sprint', 'sneak']) b.setControlState(k, false)
+    /* 松开所有控制键。`keepFloating` 用在水里放弃逃生时：**jump 必须留着**，
+     * 否则人还在水里、手一松就沉底溺亡（真机踩过）。jump 会在下一轮 sleep 计时器到期后自然解除。 */
+    const release = ({ keepFloating = false } = {}) => {
+      for (const k of ['forward', 'back', 'left', 'right', 'sprint', 'sneak']) b.setControlState(k, false)
+      if (!keepFloating) b.setControlState('jump', false)
       sprinting = false
     }
     let replanCount = 0              // 部分路径重算次数（Baritone repath）
@@ -1777,13 +1781,21 @@ export class McBot extends EventEmitter {
          *    找不到陆地（深海中央）则尽快返回 inDeepWater 让上层换路，而不是耗死在水里。 */
         const selfInLiquid = Boolean(b.entity.isInWater || b.entity.isInLava)
         let destInLiquid = false
-        try { const blk = b.blockAt(new Vec3(Math.floor(dest.x), Math.floor(dest.y), Math.floor(dest.z))); destInLiquid = Boolean(blk && isLiquid(blk.name)) } catch {}
+        try { const blk = b.blockAt(new Vec3(Math.floor(dest.x), Math.floor(dest.y), Math.floor(dest.z))); destInLiquid = Boolean(blk && isLiquid(blk)) } catch {}
         if (selfInLiquid && !destInLiquid) {
           escapeTicks++
-          if (!escapeTarget || escapeTicks % 20 === 0) escapeTarget = findEscapeLand(b, pos, { radius: 6 })
+          /* 🔴 真机修复（beta.13）：搜岸半径不能只有 6 格——河/湖中央根本找不到岸，
+           *    旧版此时直接 `release()` 返回，**人在水里、手一松就沉** ⇒ 照样溺亡。
+           *    现在渐进扩大 6 → 14 → 24；实在找不到岸也**按住 jump 浮住**再返回。 */
+          if (!escapeTarget || escapeTicks % 20 === 0) {
+            escapeTarget = findEscapeLand(b, pos, { radius: 6 }) ||
+              findEscapeLand(b, pos, { radius: 14 }) ||
+              findEscapeLand(b, pos, { radius: 24 })
+          }
           if (!escapeTarget || escapeTicks > 120) {
-            release()
-            return { arrived: false, reason: 'inDeepWater', position: { x: Math.floor(pos.x), y: Math.floor(pos.y), z: Math.floor(pos.z) }, ms: Date.now() - t0, remaining: Number(Math.hypot(dest.x - pos.x, dest.z - pos.z).toFixed(2)) }
+            // 保持上浮：松开 jump 会一路沉底溺亡。movement 键照常释放，但 jump 留着。
+            release({ keepFloating: selfInLiquid })
+            return { arrived: false, reason: 'inDeepWater', floated: true, position: { x: Math.floor(pos.x), y: Math.floor(pos.y), z: Math.floor(pos.z) }, ms: Date.now() - t0, remaining: Number(Math.hypot(dest.x - pos.x, dest.z - pos.z).toFixed(2)) }
           }
           const ex = escapeTarget.x - pos.x, ez = escapeTarget.z - pos.z
           if (Math.hypot(ex, ez) < 0.8) {
@@ -1863,6 +1875,20 @@ export class McBot extends EventEmitter {
         // 前方 0.9 格预检：台阶/深水/危险方块/障碍（Baritone MovementHelper）
         const ahead = scanAhead(b, pos, { x: dx, z: dz }, { distance: 0.9 })
         const inLiquid = Boolean(b.entity.isInWater || b.entity.isInLava)
+        /* 🔴 深水护栏（beta.13）：**先别走进去**。真机上"跨水域"几乎必溺亡，
+         *    用户的规避办法是手动 RCON tp。与其靠"掉进去再游出来"，
+         *    不如在岸上就停住并说清原因，让人换个目标或绕路。
+         *    例外：目标本身就在水里（真要下水）或已经在游，不拦。 */
+        if (ahead.deepWater && !inLiquid && !destInLiquid) {
+          release()
+          return {
+            arrived: false, reason: 'deepWaterAhead',
+            position: { x: Math.floor(pos.x), y: Math.floor(pos.y), z: Math.floor(pos.z) },
+            ms: Date.now() - t0,
+            remaining: Number(Math.hypot(dest.x - pos.x, dest.z - pos.z).toFixed(2)),
+            hint: '前方是深水（没有落脚点）。绕到水域同侧再走，或先把目标改到这一侧；跨水域请用 tp。',
+          }
+        }
         const needClimb = dy > 0.9 || ahead.needClimb
         if ((needClimb || inLiquid || ahead.deepWater) && Date.now() > jumpUntil) {
           b.setControlState('jump', true)
@@ -1881,12 +1907,32 @@ export class McBot extends EventEmitter {
         if (st.farOffPath) { release(); return { arrived: false, reason: 'offPath', position: { x: Math.floor(pos.x), y: Math.floor(pos.y), z: Math.floor(pos.z) }, ms: Date.now() - t0, remaining: Number(horiz.toFixed(2)) } }
         if (st.offPath) { release(); return { arrived: false, reason: 'offPath', position: { x: Math.floor(pos.x), y: Math.floor(pos.y), z: Math.floor(pos.z) }, ms: Date.now() - t0, remaining: Number(horiz.toFixed(2)) } }
         if (st.stuck) {
-          if (stuckAttempts >= 3) { release(); return { arrived: false, reason: 'stuck', position: { x: Math.floor(pos.x), y: Math.floor(pos.y), z: Math.floor(pos.z) }, ms: Date.now() - t0, remaining: Number(horiz.toFixed(2)) } }
+          if (stuckAttempts >= 4) { release(); return { arrived: false, reason: 'stuck', position: { x: Math.floor(pos.x), y: Math.floor(pos.y), z: Math.floor(pos.z) }, ms: Date.now() - t0, remaining: Number(horiz.toFixed(2)) } }
           if (stuckAttempts === 0) {
-            // 一级：跳一下（老办法，对台阶/浅坎有效）
+            // 一级：跳一下（对台阶 / 浅坎 / 卡在半砖上有效）
             b.setControlState('jump', true); await sleep(350); b.setControlState('jump', false)
+          } else if (stuckAttempts === 1) {
+            /* 🟢 beta.13 二级：**就地重算一条路**。
+             *    真机反馈的规避办法是"卡住后再发一次 mc_move 就好了"——本质就是重新规划。
+             *    这里直接替他做：从当前位置重算 A*（直线捷径卡住时尤其有效，会切成绕障路）。 */
+            let replanned = false
+            try {
+              const next = planFrom({ x: Math.floor(pos.x), y: Math.floor(pos.y), z: Math.floor(pos.z) })
+              const pulled = smoothPath(b, next.path)
+              if (pulled.length >= 2) {
+                waypoints = pulled.map((p2) => ({ x: p2.x + 0.5, y: p2.y, z: p2.z + 0.5 }))
+                waypointIdx = 1
+                waypointsPartial = Boolean(next.partial)
+                tracker.reset()
+                replanned = true
+                this.log?.(`走路卡住 → 就地重算（${pulled.length} 个路点${next.partial ? '，部分路径' : ''}）`)
+              }
+            } catch { /* 重算失败就退到侧移 */ }
+            if (!replanned) {
+              b.setControlState('jump', true); await sleep(300); b.setControlState('jump', false)
+            }
           } else {
-            // 二级：侧移绕障（Baritone 遇阻会选其他 movement，这里用交替侧移近似）
+            // 三级：侧移绕障（Baritone 遇阻会选其他 movement，这里用交替侧移近似）
             sidestepDir = -sidestepDir
             b.setControlState('forward', false)
             b.setControlState(sidestepDir > 0 ? 'right' : 'left', true)
@@ -2131,13 +2177,17 @@ export class McBot extends EventEmitter {
           try {
             const want = new Set(dropNamesFor(nm))
             for (let t = 0; t < 8; t++) {
-              const near = Object.values(b.entities ?? {}).some((e) => e?.objectType === 'Item' && want.has(e.name) && e.position.distanceTo(p) <= 4)
+              const near = Object.values(b.entities ?? {}).some((e) => e?.objectType === 'Item' && e.position.distanceTo(p) <= 4)
               if (near) break
               await sleep(150)
             }
-            const drops = Object.values(b.entities ?? {}).filter((e) =>
-              e?.objectType === 'Item' && want.has(e.name) && e.position.distanceTo(p) <= 4
+            /* 🔴 beta.13：**附近掉落物全捡**，不只捡"按掉落表猜出来的名字"。
+             *    掉落表不可能穷举（草方块→泥土、黏土→黏土球、树叶→树苗…），
+             *    表里没有就永远匹配不上、掉落物躺在地上烂掉。这里先捡想要的，再捡其余的。 */
+            const nearbyItems = Object.values(b.entities ?? {}).filter((e) =>
+              e?.objectType === 'Item' && e.position.distanceTo(p) <= 4
             )
+            const drops = [...nearbyItems.filter((e) => want.has(e.name)), ...nearbyItems.filter((e) => !want.has(e.name))]
             for (const drop of drops.slice(0, 4)) {
               await this.gotoPoint({ x: drop.position.x, y: drop.position.y, z: drop.position.z }, { arrive: 1.5, budget: 5000 })
               await sleep(200) // 等拾取动画
@@ -3004,10 +3054,22 @@ export class McBot extends EventEmitter {
       }
     }
     const okCount = results.filter((r) => r.ok).length
-    return {
+    /* 🔴 beta.13：`stopOnError` 默认 true 是对的（失败的后续步骤往往依赖它），
+     *    但旧版**不告诉模型"哪几步没跑"**，只能自己数 results 长度，
+     *    于是用户得改成 stopOnError:false 或拆成多次调用。这里把话说清楚。 */
+    const ran = results.length
+    const notRun = steps.slice(ran).map((st, k) => ({ i: ran + k, op: st?.op ?? st?.tool ?? null }))
+    const failedAt = results.find((r) => !r.ok)
+    const out = {
       requested: steps.length, succeeded: okCount, failed: results.length - okCount,
       elapsedMs: Date.now() - t0, results,
     }
+    if (notRun.length) {
+      out.notRun = notRun
+      out.hint = `第 ${failedAt?.i ?? ran} 步（${failedAt?.op ?? '?'}）失败，后面 ${notRun.length} 步没执行：`
+        + `先修掉那一步，再从第 ${ran} 步继续；若这些步骤其实互不依赖，可设 stopOnError:false 让能跑的照跑。`
+    }
+    return out
   }
 
   async #runStep (s) {
@@ -3186,17 +3248,20 @@ export class McBot extends EventEmitter {
     const gainOf = (before, after, blockName) => countGain(before, after, blockName)
     const namesOf = (blockName) => dropNamesFor(blockName)
 
-    /** 在 pos 附近找 blockName 对应的掉落物实体，走过去捡；返回捡到的数量 */
+    /* 在 pos 附近找掉落物实体，走过去捡。
+     * 🔴 beta.13：返回**背包实际增量**（`{total, byName}`），不再返回"按掉落表算出的数量"。
+     *    真机误报的根因就是掉落表不全（草方块→泥土等）——明明进包了却报"没进包"。 */
     const sweepDrops = async (pos, blockName, budgetMs = 6000) => {
       const want = new Set(namesOf(blockName))
       const before = inventoryCounts(b)
+      const diffNow = () => inventoryDiff(before, inventoryCounts(b))
       const DROP_RADIUS = 6     // 掉落物会被挖矿的爆开效果弹开几格，4 格太小会漏
       // 掉落物不是瞬间出现的（itemDrop 在 dig 完成后几 tick 才到），先短暂等一下；
       // 🔴 等的过程里也持续看背包：走过去之前玩家可能已经被 minecraft 自动吸走掉落物，
       //    只在最后看一次会错过"已经进包又没动"的增量 ⇒ 误报"掉落没进包"。
       for (let t = 0; t < 8; t++) {
-        const g = gainOf(before, inventoryCounts(b), blockName)
-        if (g > 0) return g
+        const d = diffNow()
+        if (d.total > 0) return d
         const near = Object.values(b.entities ?? {}).some((e) =>
           e?.objectType === 'Item' && want.has(e.name)
           && e.position.distanceTo(new Vec3(pos.x, pos.y, pos.z)) <= DROP_RADIUS
@@ -3214,10 +3279,27 @@ export class McBot extends EventEmitter {
             { arrive: 1.8, budget: budgetMs, allowFreeMotion: false })
         } catch { /* 单个掉落物捡不到就跳过 */ }
         // 每走近一个就复查一次，别等全部走完才看
-        const g = gainOf(before, inventoryCounts(b), blockName)
-        if (g > 0) return g
+        const d = diffNow()
+        if (d.total > 0) return d
       }
-      return gainOf(before, inventoryCounts(b), blockName)
+      return diffNow()
+    }
+
+    /* 采集结果文案。
+     * 🔴 beta.13：拿到东西就报**背包里实际多了什么**，绝不拿"掉落表"去对名字
+     *    （表不全 ⇒ 明明进包了却报"掉落没进包"，用户实测的误报就是这么来的）；
+     *    真没拿到时区分**背包满**这个可操作的原因，别让人以为是插件的错。 */
+    const labelOf = (blockName, diff, { prefix = '' } = {}) => {
+      const d = diff && typeof diff.total === 'number' ? diff : { total: 0, byName: {} }
+      if (d.total > 0) {
+        const names = Object.entries(d.byName).map(([n, c]) => (c > 1 ? `${n}×${c}` : n))
+        return `${prefix}+${d.total} ${names.join(' / ')}`
+      }
+      let full = false
+      try { full = b.inventory.emptySlotCount() === 0 } catch {}
+      return full
+        ? `${blockName}（${prefix ? '已挖，' : ''}背包已满，掉落物留在地上——腾出格子再来捡）`
+        : `${blockName}（${prefix ? '已挖，' : ''}地上没找到掉落物：可能被漏斗/别人收走了）`
     }
 
     // 2) 有 collectBlock 插件就走它
@@ -3230,10 +3312,10 @@ export class McBot extends EventEmitter {
         } catch (e) {
           // 插件超时/无路径不代表没挖到：先看背包有没有增量，再决定是否补捡
         }
-        let gained = gainOf(before, inventoryCounts(b), blk.name)
-        if (gained === 0) gained = await sweepDrops(blk.position, blk.name)
-        const label = gained > 0 ? `+${gained} ${namesOf(blk.name).join('/')}` : `${blk.name}（已挖，但掉落没进包）`
-        got.push(label)
+        // 先看背包增量（不查掉落表），为 0 再去附近捡
+        let diff = inventoryDiff(before, inventoryCounts(b))
+        if (diff.total === 0) diff = await sweepDrops(blk.position, blk.name)
+        got.push(labelOf(blk.name, diff, b))
       }
       return { mode: 'collectblock', requested: Math.min(blocks.length, n), done: got, inventory: inventoryCounts(b) }
     }
@@ -3252,10 +3334,10 @@ export class McBot extends EventEmitter {
           await this.gotoPoint(p, { arrive: 3, budget: 20_000 })
         }
         const res = await this.breakBlock(p)
-        let gained = gainOf(before, inventoryCounts(b), blk.name)
-        if (gained === 0 && res.broken) gained = await sweepDrops(p, blk.name)
+        let diff = inventoryDiff(before, inventoryCounts(b))
+        if (diff.total === 0 && res.broken) diff = await sweepDrops(p, blk.name)
         got.push(res.broken
-          ? (gained > 0 ? `挖掉 ${res.broken} → +${gained} ${namesOf(blk.name).join('/')}` : `挖掉 ${res.broken}（掉落没进包）`)
+          ? `挖掉 ${res.broken} → ${labelOf(blk.name, diff)}`
           : `${blk.name} 没挖掉`)
       } catch (e) {
         // 🔴 寻路失败回退：尝试走到方块正上方 / 同层相邻格
@@ -3263,10 +3345,10 @@ export class McBot extends EventEmitter {
           const fallbackPos = { x: p.x, y: p.y + 1, z: p.z }
           await this.gotoPoint(fallbackPos, { arrive: 3, budget: 10_000 })
           const res = await this.breakBlock(p)
-          let gained = gainOf(before, inventoryCounts(b), blk.name)
-          if (gained === 0 && res.broken) gained = await sweepDrops(p, blk.name)
+          let diff = inventoryDiff(before, inventoryCounts(b))
+          if (diff.total === 0 && res.broken) diff = await sweepDrops(p, blk.name)
           got.push(res.broken
-            ? (gained > 0 ? `挖掉 ${res.broken}（回退成功）→ +${gained} ${namesOf(blk.name).join('/')}` : `挖掉 ${res.broken}（回退成功，掉落没进包）`)
+            ? `挖掉 ${res.broken}（回退成功）→ ${labelOf(blk.name, diff)}`
             : `${blk.name} 没挖掉`)
         } catch (e2) {
           got.push(`${blk.name} 失败：${String(e2?.message ?? e2).slice(0, 120)}`)

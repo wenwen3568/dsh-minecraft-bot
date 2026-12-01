@@ -32,7 +32,7 @@
 > **它们已经打包在本插件里，装本插件就自动带上、进服自动生效**，你不需要另外安装。
 > 详见后文「[生存玩法](#生存玩法工作台合成与插件能力)」。
 
-> ⚠️ **当前为预览版 `0.2.0-beta.12`**
+> ⚠️ **当前为预览版 `0.2.0-beta.13`**
 >
 > 预览版，面向 DSH **0.2.0-rc.2 及以上**（含 0.2.1-rc.2）。0.2.0 正式版功能尚未全部完成，本版本先行发布已完成功能，以及支持 DSH 0.2.0-rc.2 / 0.2.1-rc.2 和 DSH Desktop。**预览版可能存在未知问题，如遇到请向我们反馈。**
 >
@@ -127,7 +127,7 @@ dsh plugin --profile web add github:wenwen3568/dsh-minecraft-bot
 | 「砍那棵树」 | 走到树那里再挖（不是只挖够得着的几格） |
 | 「跟着我」 | 一路跟过来（会绕障碍） |
 | 「打死那只僵尸」 | 追着打，血少了会自己停手 |
-| 「饿了记得吃东西」 | 开自动进食，可调阈值（比如血量低于 16 就吃） |
+| 「饿了记得吃东西」 | **自动进食默认已开**（饥饿值 <18 自动吃），可调阈值（比如血量低于 16 就吃） |
 
 ### 五个插件能力，**装一个插件就全带上**
 
@@ -159,7 +159,7 @@ dsh plugin --profile web add github:wenwen3568/dsh-minecraft-bot
 | 拐角 / 栅栏夹角 | 会检查两侧，**不会**从缝里硬挤过去 |
 | 路程太长一次算不完 | 先走"能算出来的那段"，到了再**重新算下一段**（不会一站发呆） |
 | 遇到木门 / 栅栏门 | 直接穿过去（以前当墙，进房子会绕大圈） |
-| 前面有水塘 | **1 格浅水会直接淌过去**（比绕一圈快）；**深水绕开**（没有落脚点） |
+| 前面有水塘 | **1 格浅水会直接淌过去**（比绕一圈快）；**深水会停在岸上**并说明原因（`deepWaterAhead`），不会下水溺亡——跨水域请用 tp |
 | 掉进深水 | 先找最近的岸、浮起来游上岸，不会一路沉底 |
 | 长直道 | **疾跑**（5.61 m/s；快到拐弯前自动收速，不会冲过头） |
 | 卡住了 | 分级处理：先跳 → 再侧移绕开 → 实在不行才放弃并说明原因 |
@@ -242,7 +242,8 @@ CI 跑的就是这两条（`.github/workflows/ci.yml`）：**ubuntu（Node 22 / 
   名字必须是 `NPM_TOKEN`，值是 npm 的 Automation token。
 - 也可以**在本机手动发**（不依赖任何 secret）：`npm login` 后跑 `npm run publish:npm`
   —— 前置校验、失败即停、默认要确认，细则见 `agent-docs/release.md`。
-- **每个版本改了什么**见 [`CHANGELOG.md`](CHANGELOG.md)（`0.2.0-beta.12`：开阔地直走不算路、算完的路拉直；
+- **每个版本改了什么**见 [`CHANGELOG.md`](CHANGELOG.md)（`0.2.0-beta.13`：修跨水域溺亡根因、掉落"没进包"误报、自动进食默认开、卡住自动重算；
+  `0.2.0-beta.12`：开阔地直走不算路、算完的路拉直；
   `0.2.0-beta.11`：寻路改八方向（斜着走、路短
   20%~29%）、规划速度约翻倍、修好"从不疾跑"；`0.2.0-beta.10`：再次对照 Baritone 重做寻路
   ——算不出完整路线时先走部分路径再重算、木门/栅栏门可穿行、水面成绕路理由；`0.2.0-beta.9`：修深水寻路溺亡、
@@ -319,7 +320,7 @@ players through tool calls to build, survive and finish tasks.
 > automatically on spawn. You do not install them separately.
 > See [Survival gameplay](#survival-gameplay-workbench-crafting-and-plugin-capabilities) below.
 
-> ⚠️ **Preview release `0.2.0-beta.12`**
+> ⚠️ **Preview release `0.2.0-beta.13`**
 >
 > For DSH **0.2.0-rc.2 and above** (including 0.2.1-rc.2). Not all 0.2.0 features are finished; this
 > release ships what is done, plus support for DSH 0.2.0-rc.2 / 0.2.1-rc.2 and DSH Desktop. **A preview
@@ -526,7 +527,7 @@ first (`prepublishOnly`) — **a broken tree cannot be published**.
 - You can also **publish from your own machine** (no secret needed): `npm login`, then
   `npm run publish:npm` — pre-flight checks, stops on failure, asks for confirmation by default;
   details in `agent-docs/release.md`.
-- **What changed in each version** — see [`CHANGELOG.md`](CHANGELOG.md) (`0.2.0-beta.12`: walk straight
+- **What changed in each version** — see [`CHANGELOG.md`](CHANGELOG.md) (`0.2.0-beta.13`: real-machine fixes — deep-water drowning root cause, false "drop not in bag", auto-eat on by default, auto re-plan when stuck; `0.2.0-beta.12`: walk straight
   without planning when the target is visible, and straighten planned paths; `0.2.0-beta.11`: 8-direction
   pathfinding (diagonal walking, 20–29% shorter routes), ~2× faster planning, and a fix for the bot
   never sprinting; `0.2.0-beta.10`: pathfinding

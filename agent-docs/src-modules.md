@@ -72,6 +72,14 @@
   ≤64 格 120ms / 更远 200ms），并在部分路径走完后用 `planFrom(当前格)` **repath**（≤6 次）。
 - **邻居代价**：`walkTo` 的 A* 邻居对脚/身在水体的格子按 `COSTS.WALK_ONE_IN_WATER`(9.091) 计价，
   让寻路主动绕开水塘而不是直线游过去。
+- 🔴 **`scanAhead(...).deepWater`（beta.13 修）**：**不要**用"第一个液体格的高度"当水深——
+  水面与岸边同高时会算成 0，深水被判浅水 ⇒ 机器人走进去溺亡（真机事故）。
+  正确判据是**有没有落脚点**：`liquidAt(base)||liquidAt(base-1)` 且 **不** `solidAt(base-1)||solidAt(base-2)`
+  ⇒ 深水。必须与 `walkNeighbors` 的 `foot.walkOn === true` 一致。
+  注意 `isLiquid()` 收**方块对象**，传名字字符串永远 false。
+- **`inventoryDiff(before, after)`（`craft.mjs`）**：背包**实际增量** `{total, byName}`。
+  采集/挖掘的"有没有拿到"一律用它，**不要**用 `BLOCK_TO_DROP` 手工表去猜掉落物名——
+  那张表不可能穷举（草方块→泥土、黏土→黏土球…），猜不到就误报"掉落没进包"。
 - **`lineOfSightWalk(bot, from, to, {step})`**：直线能不能走过去（近似视线检测）。
   沿直线每 0.45 格采样，每列取"离当前高度最近的可站立层"（只允许上下 1 格）；
   任一列没有可站立层 / 高度接不上 / 终点层对不上 → false。

@@ -688,19 +688,28 @@ export function scanAhead (bot, pos, dir, { distance = 0.9, yRange = 3 } = {}) {
   const az = Math.floor(pos.z + (dir.z / norm) * distance)
   const base = Math.floor(pos.y)
   const get = (y) => { try { return bot?.blockAt?.(new Vec3(ax, y, az)) } catch { return null } }
+  // 🔴 isLiquid 收的是**方块对象**（内部会 nameOf），传 name 字符串会一律判 false
+  const liquidAt = (y) => { const b2 = get(y); return Boolean(b2 && isLiquid(b2)) }
+  const solidAt = (y) => { const b2 = get(y); return Boolean(b2 && b2.boundingBox === 'block') }
   let groundY = null
-  let waterDepth = 0
-  for (let dy = yRange; dy >= -4; dy--) {
+  for (let dy = yRange; dy >= -6; dy--) {
     const blk = get(base + dy)
     if (!blk) continue
-    if (isLiquid(blk)) { if (waterDepth === 0) waterDepth = -dy + 1; continue }
     if (blk.boundingBox === 'block') { groundY = base + dy + 1; break }
   }
+  /* 🔴 2026-11-29 真机修复：旧版"水深"算的是**第一个液体格的高度**（`waterDepth = -dy + 1`），
+   *    不是真的水深。**水面与岸边同高时算出来是 0**，于是深水被判成浅水、
+   *    机器人直接走进去 ⇒ 一路沉底溺亡（用户实测"跨水域必溺亡，只能 RCON tp"）。
+   *    正确判据不是"深度数字"，而是**有没有落脚点**：脚下 1~2 格内没有实心方块、
+   *    且这一格是液体 ⇒ 要游泳 ⇒ 算深水（与 `walkNeighbors` 要求 `foot.walkOn === true` 一致）。 */
+  const wetHere = liquidAt(base) || liquidAt(base - 1)
+  const footing = solidAt(base - 1) || solidAt(base - 2)
+  const waterDepth = wetHere && !footing ? 2 : wetHere ? 1 : 0
   const body = get(base + 1)
   return {
     x: ax, z: az, groundY,
     needClimb: groundY !== null && groundY > pos.y + 0.6,
-    deepWater: waterDepth > 1,
+    deepWater: wetHere && !footing,
     dangerous: Boolean(avoidWalkingInto(body)) || Boolean(avoidWalkingInto(get(base))),
     blocked: Boolean(body && !canWalkThrough(body)),
     ground: Boolean(groundY !== null),
