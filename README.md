@@ -6,7 +6,7 @@
 
 # dsh-minecraft-bot
 
-**[English ↓](#english)** · 中文 · [![CI](https://github.com/wenwen3568/dsh-minecraft-bot/actions/workflows/ci.yml/badge.svg)](https://github.com/wenwen3568/dsh-minecraft-bot/actions/workflows/ci.yml)
+**[English ↓](#english)** · 中文 · [![CI](https://github.com/wenwen3568/dsh-minecraft-bot/actions/workflows/ci.yml/badge.svg)](https://github.com/wenwen3568/dsh-minecraft-bot/actions/workflows/ci.yml)[![Listed on dsh-plugin.org](https://dsh-plugin.org/badges/listed.svg)](https://dsh-plugin.org/plugins/wenwen3568/dsh-minecraft-bot)
 
 **让 DSH 玩 MC** —— 一个 DSH（DeepSeek Harness）原生插件
 把一台无头 Minecraft 机器人（mineflayer）跑在 DSH 进程里，让它进入到MC服务器中，通过工具调用与世界和玩家交互，完成创造、生存任务。
