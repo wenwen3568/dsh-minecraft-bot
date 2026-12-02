@@ -548,13 +548,21 @@ export function walkNeighbors (bot, node, opts = {}) {
   return out
 }
 
-export function findPathAStar ({ start, goal, neighbors, maxNodes = 20000, timeoutMs = 100, partial = true }) {
+export function findPathAStar ({ start, goal, neighbors, maxNodes = 20000, timeoutMs = 100, partial = true, heurScale = COSTS.WALK_ONE_BLOCK }) {
   const t0 = Date.now()
   const sx = Math.floor(start.x); const sy = Math.floor(start.y); const sz = Math.floor(start.z)
   const key = coordHash   // 数字打包，比字符串 key 快约 7 倍
   const gx = goal?.x; const gy = goal?.y; const gz = goal?.z
+  /* 🔴 单位必须统一（beta.14 性能修复）：`goalHeuristic` 返回的是**格数**，
+   *    而边代价 `g` 是 **tick**（`WALK_ONE_BLOCK = 20/4.317 ≈ 4.633`）。
+   *    之前直接把"格数"当 h 用 ⇒ 启发值比真实代价小 4.6 倍 ⇒ h 弱到几乎不起作用，
+   *    A* 退化成 Dijkstra：绕墙 43 格要展开 3000+ 节点。
+   *    乘上 `WALK_ONE_BLOCK` 后 h 仍是**可采纳**的（每格真实代价 ≥ 4.633，无论陆地/对角/跳），
+   *    只是变紧 ⇒ 展开节点数大减，而**路径仍是最优的**（可采纳性没变）。
+   *    ⚠️ 别用 `SPRINT_ONE_BLOCK`（3.564）——那会高估、破坏可采纳性，可能得到更长的路。 */
+  const HEUR_SCALE = Number(heurScale) > 0 ? Number(heurScale) : COSTS.WALK_ONE_BLOCK
   const heuristic = (x, y, z) => Number.isFinite(gx)
-    ? goalHeuristic(x - gx, y - gy, z - gz)
+    ? goalHeuristic(x - gx, y - gy, z - gz) * HEUR_SCALE
     : Number(goal(x, y, z)) || 0
 
   const mkNode = (x, y, z, g, parent) => {

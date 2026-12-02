@@ -6,7 +6,7 @@
 
 # dsh-minecraft-bot
 
-**[English ↓](#english)** · 中文 · [![CI](https://github.com/wenwen3568/dsh-minecraft-bot/actions/workflows/ci.yml/badge.svg)](https://github.com/wenwen3568/dsh-minecraft-bot/actions/workflows/ci.yml)[![Listed on dsh-plugin.org](https://dsh-plugin.org/badges/listed.svg)](https://dsh-plugin.org/plugins/wenwen3568/dsh-minecraft-bot)
+**[English ↓](#english)** · 中文 · [![CI](https://github.com/wenwen3568/dsh-minecraft-bot/actions/workflows/ci.yml/badge.svg)](https://github.com/wenwen3568/dsh-minecraft-bot/actions/workflows/ci.yml)
 
 **让 DSH 玩 MC** —— 一个 DSH（DeepSeek Harness）原生插件
 把一台无头 Minecraft 机器人（mineflayer）跑在 DSH 进程里，让它进入到MC服务器中，通过工具调用与世界和玩家交互，完成创造、生存任务。
@@ -32,7 +32,7 @@
 > **它们已经打包在本插件里，装本插件就自动带上、进服自动生效**，你不需要另外安装。
 > 详见后文「[生存玩法](#生存玩法工作台合成与插件能力)」。
 
-> ⚠️ **当前为预览版 `0.2.0-beta.13`**
+> ⚠️ **当前为预览版 `0.2.0-beta.14`**
 >
 > 预览版，面向 DSH **0.2.0-rc.2 及以上**（含 0.2.1-rc.2）。0.2.0 正式版功能尚未全部完成，本版本先行发布已完成功能，以及支持 DSH 0.2.0-rc.2 / 0.2.1-rc.2 和 DSH Desktop。**预览版可能存在未知问题，如遇到请向我们反馈。**
 >
@@ -242,7 +242,8 @@ CI 跑的就是这两条（`.github/workflows/ci.yml`）：**ubuntu（Node 22 / 
   名字必须是 `NPM_TOKEN`，值是 npm 的 Automation token。
 - 也可以**在本机手动发**（不依赖任何 secret）：`npm login` 后跑 `npm run publish:npm`
   —— 前置校验、失败即停、默认要确认，细则见 `agent-docs/release.md`。
-- **每个版本改了什么**见 [`CHANGELOG.md`](CHANGELOG.md)（`0.2.0-beta.13`：修跨水域溺亡根因、掉落"没进包"误报、自动进食默认开、卡住自动重算；
+- **每个版本改了什么**见 [`CHANGELOG.md`](CHANGELOG.md)（`0.2.0-beta.14`：修寻路启发式单位错误（绕障规划快 8 倍、路径不变）、批量合成、工具返回瘦身省 token；
+  `0.2.0-beta.13`：修跨水域溺亡根因、掉落"没进包"误报、自动进食默认开、卡住自动重算；
   `0.2.0-beta.12`：开阔地直走不算路、算完的路拉直；
   `0.2.0-beta.11`：寻路改八方向（斜着走、路短
   20%~29%）、规划速度约翻倍、修好"从不疾跑"；`0.2.0-beta.10`：再次对照 Baritone 重做寻路
@@ -320,7 +321,7 @@ players through tool calls to build, survive and finish tasks.
 > automatically on spawn. You do not install them separately.
 > See [Survival gameplay](#survival-gameplay-workbench-crafting-and-plugin-capabilities) below.
 
-> ⚠️ **Preview release `0.2.0-beta.13`**
+> ⚠️ **Preview release `0.2.0-beta.14`**
 >
 > For DSH **0.2.0-rc.2 and above** (including 0.2.1-rc.2). Not all 0.2.0 features are finished; this
 > release ships what is done, plus support for DSH 0.2.0-rc.2 / 0.2.1-rc.2 and DSH Desktop. **A preview
@@ -527,7 +528,7 @@ first (`prepublishOnly`) — **a broken tree cannot be published**.
 - You can also **publish from your own machine** (no secret needed): `npm login`, then
   `npm run publish:npm` — pre-flight checks, stops on failure, asks for confirmation by default;
   details in `agent-docs/release.md`.
-- **What changed in each version** — see [`CHANGELOG.md`](CHANGELOG.md) (`0.2.0-beta.13`: real-machine fixes — deep-water drowning root cause, false "drop not in bag", auto-eat on by default, auto re-plan when stuck; `0.2.0-beta.12`: walk straight
+- **What changed in each version** — see [`CHANGELOG.md`](CHANGELOG.md) (`0.2.0-beta.14`: pathfinding heuristic unit fix — 8× faster around obstacles with identical routes, batched crafting, leaner tool output to save tokens; `0.2.0-beta.13`: real-machine fixes — deep-water drowning root cause, false "drop not in bag", auto-eat on by default, auto re-plan when stuck; `0.2.0-beta.12`: walk straight
   without planning when the target is visible, and straighten planned paths; `0.2.0-beta.11`: 8-direction
   pathfinding (diagonal walking, 20–29% shorter routes), ~2× faster planning, and a fix for the bot
   never sprinting; `0.2.0-beta.10`: pathfinding

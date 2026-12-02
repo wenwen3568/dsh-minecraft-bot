@@ -2320,6 +2320,21 @@ export class McBot extends EventEmitter {
           if (closeWindowAfter) { try { b.closeWindow?.(b.currentWindow ?? undefined) } catch { /* 已关 */ } }
         }
       },
+      /**
+       * **一次合成多个**（batch）：`b.craft(recipe, n, table)` 会在**同一个台子窗口**里连着做 n 次。
+       *
+       * 🔴 beta.14：旧版是循环调 `craftOnce` 做 n 次，每次都要 activateBlock + 开窗口 + 点格子，
+       *    合成 16 块木板就开 16 次窗口 —— 真机上这一项能占掉大半时间。
+       *    批量做只开一次窗口，速度差好几倍。
+       * ⚠️ mineflayer 的 count 参数不校验产出，所以**调用方合成后必须自己数背包**（craftItem 会数）。
+       */
+      async craftMany (recipe, table, count) {
+        const b = self.requireBot()
+        const n = Math.max(1, Math.floor(Number(count) || 1))
+        if (n === 1) return await this.craftOnce(recipe, table)
+        return await self.#t(Promise.resolve(b.craft(recipe, n, table ?? null)), 'craft',
+          `批量合成 ${n} 次`)
+      },
       /** 每次 craft 之后让服务端状态落一落（背包同步） */
       async settle () { await sleep(150) },
       /**
@@ -3220,6 +3235,19 @@ export class McBot extends EventEmitter {
     const b = this.requireBot()
     if (!this.can('break')) throw new Error(this.policyReason('break'))
     const n = Math.min(Math.max(Math.floor(Number(count) || 1), 1), 64)
+    /* 🔴 beta.14 token 优化：**不再回吐整包**。以前每次采集都把完整背包（20~36 项）
+     *    塞进结果，而模型真正关心的只有"这次多了什么"。整包要用 mc_inventory 单独看。
+     *    `done` 逐条结果也**封顶 8 条**（collect 64 个方块时原来是 64 行长文本）。 */
+    const startInv = inventoryCounts(b)
+    const capLines = (arr) => (arr.length <= 8 ? arr : [...arr.slice(0, 8), `…另有 ${arr.length - 8} 条同类结果`])
+    const gainSummary = (before, bot2) => {
+      const d = inventoryDiff(before, inventoryCounts(bot2))
+      if (d.total <= 0) return { gained: 0 }
+      return {
+        gained: d.total,
+        gainedItems: Object.entries(d.byName).slice(0, 12).map(([k, v]) => `${k}x${v}`),
+      }
+    }
     const r = Math.min(Math.max(Math.floor(Number(radius) || 32), 4), 64)
 
     // 1) 凑出目标方块列表
@@ -3317,7 +3345,10 @@ export class McBot extends EventEmitter {
         if (diff.total === 0) diff = await sweepDrops(blk.position, blk.name)
         got.push(labelOf(blk.name, diff, b))
       }
-      return { mode: 'collectblock', requested: Math.min(blocks.length, n), done: got, inventory: inventoryCounts(b) }
+      return {
+        mode: 'collectblock', requested: Math.min(blocks.length, n),
+        done: capLines(got), ...gainSummary(startInv, b),
+      }
     }
 
     // 3) 降级：自己走过去再挖
@@ -3355,7 +3386,10 @@ export class McBot extends EventEmitter {
         }
       }
     }
-    return { mode: 'walk+dig（没装 mineflayer-collectblock）', requested: Math.min(blocks.length, n), done: got, inventory: inventoryCounts(b) }
+    return {
+      mode: 'walk+dig（没装 mineflayer-collectblock）', requested: Math.min(blocks.length, n),
+      done: capLines(got), ...gainSummary(startInv, b),
+    }
   }
 
   /**

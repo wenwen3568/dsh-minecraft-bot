@@ -72,6 +72,14 @@
   ≤64 格 120ms / 更远 200ms），并在部分路径走完后用 `planFrom(当前格)` **repath**（≤6 次）。
 - **邻居代价**：`walkTo` 的 A* 邻居对脚/身在水体的格子按 `COSTS.WALK_ONE_IN_WATER`(9.091) 计价，
   让寻路主动绕开水塘而不是直线游过去。
+- 🔴 **`findPathAStar({... heurScale })`（beta.14 修）**：`goalHeuristic` 返回**格数**、
+  边代价是 **tick**（`WALK_ONE_BLOCK≈4.633`）。h 必须乘 `COSTS.WALK_ONE_BLOCK` 才与 g 同单位；
+  否则 h 弱到不起作用、A* 退化成 Dijkstra（实测展开 12724 → 1207 节点，路径代价不变）。
+  乘数**不能**用 `SPRINT_ONE_BLOCK`（会高估、破坏可采纳性）。
+- **`craftItem` 的批量合成（beta.14）**：先 `api.craftMany(recipe, table, n)` 一次开窗做多个，
+  产出不足再回落到逐个 `craftOnce`（带换台子诊断）。`craftMany` 的 count **不校验产出**，
+  调用方必须自己数背包。
+- **`capLog(list, max=12)`（`craft.mjs`）**：返回给模型的 `log` 封顶，避免上百行白烧 token。
 - 🔴 **`scanAhead(...).deepWater`（beta.13 修）**：**不要**用"第一个液体格的高度"当水深——
   水面与岸边同高时会算成 0，深水被判浅水 ⇒ 机器人走进去溺亡（真机事故）。
   正确判据是**有没有落脚点**：`liquidAt(base)||liquidAt(base-1)` 且 **不** `solidAt(base-1)||solidAt(base-2)`

@@ -513,6 +513,27 @@ console.log('\n--- 工具面（share 移除 / present 接入）---')
                 const badIsLiquid = [...coreSrc5.matchAll(/isLiquid\([^)]*\.name\s*\)/g)].map((m) => m[0])
                 console.log(`  ${badIsLiquid.length === 0 ? '✅' : '❌'} 🔴 全库没有 isLiquid(x.name) 这种**永远返回 false** 的误用${badIsLiquid.length ? '：' + badIsLiquid.join(', ') : ''}`)
               }
+              // 🟢 beta.14：启发式单位统一（格 → tick）+ 批量合成 + token 瘦身
+              {
+                const air4 = { name: 'air', boundingBox: 'empty' }
+                const stone4 = { name: 'stone', boundingBox: 'block' }
+                const bld = { blockAt: (v) => { const x = Math.floor(v.x), y = Math.floor(v.y), z = Math.floor(v.z); if (y <= 62) return stone4; if (y >= 63 && y <= 78 && x >= 20 && x <= 40 && z >= 20 && z <= 40) return stone4; return air4 } }
+                const goal4 = { x: 55, y: 63, z: 55 }
+                const runA = (hs) => M.findPathAStar({ start: { x: 2, y: 63, z: 2 }, goal: goal4, heurScale: hs, neighbors: (n) => M.walkNeighbors(bld, n), maxNodes: 300000, timeoutMs: 20000 })
+                const pathCost = (path) => { let c = 0; for (let k = 1; k < path.length; k++) { const dx = path[k].x - path[k - 1].x, dy = path[k].y - path[k - 1].y, dz = path[k].z - path[k - 1].z; c += Math.hypot(dx, dz) * M.COSTS.WALK_ONE_BLOCK; if (dy > 0) c += M.COSTS.JUMP_ONE_BLOCK } return c }
+                const rOld = runA(1)
+                const rNew = runA(M.COSTS.WALK_ONE_BLOCK)
+                console.log(`  ${rNew.nodes * 4 <= rOld.nodes ? '✅' : '❌'} 🔴 启发式单位对齐后展开节点大减：${rOld.nodes} → ${rNew.nodes}（h 用"格"而 g 用 tick，旧版约等于 Dijkstra）`)
+                console.log(`  ${Math.abs(pathCost(rNew.path) - pathCost(rOld.path)) < 0.01 ? '✅' : '❌'} 🔴 收紧启发式**不改变路径代价**（可采纳性保住，仍是最优路：${pathCost(rNew.path).toFixed(1)}）`)
+                const coreSrc6 = rfTop(new URL('./src/core.mjs', import.meta.url), 'utf8')
+                const craftSrc6 = rfTop(new URL('./src/craft.mjs', import.meta.url), 'utf8')
+                console.log(`  ${/async craftMany \(recipe, table, count\)/.test(coreSrc6) ? '✅' : '❌'} 🟢 批量合成：一次开台子窗口做多个（旧版 times 次窗口）`)
+                console.log(`  ${/api\.craftMany\(chosen, tableForCraft/.test(craftSrc6) ? '✅' : '❌'} 🟢 craftItem 先试批量、不够再逐个补（保留换台子诊断）`)
+                const cm = await import('./src/craft.mjs')
+                const capped = cm.capLog(Array.from({ length: 30 }, (_, k) => 'L' + k), 12)
+                console.log(`  ${capped.length === 13 && /省略/.test(capped.at(-1)) ? '✅' : '❌'} 🟢 合成日志封顶 12 行（返回给模型的 log 不再上百行）`)
+                console.log(`  ${/gainedItems/.test(coreSrc6) && !/inventory: inventoryCounts\(b\)/.test(coreSrc6) ? '✅' : '❌'} 🟢 mc_collect 回"净增"而非整包（每次少几百字节）；done 逐条封顶 8 条`)
+              }
             }
             }
           }

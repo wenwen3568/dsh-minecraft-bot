@@ -119,6 +119,19 @@ export function countGain (before, after, blockName) {
   return dropNamesFor(blockName).reduce((sum, n) => sum + Math.max(0, (after[n] ?? 0) - (before[n] ?? 0)), 0)
 }
 
+/**
+ * 截断日志数组（回给模型的 `log` 可能上百行，白烧 token）。
+ * 保留**最后** `max` 行（越靠后越接近"刚才发生了什么"），并在末尾说明被截了多少。
+ * @param {string[]} list
+ * @param {number} [max=12]
+ * @returns {string[]}
+ */
+export function capLog (list, max = 12) {
+  const arr = Array.isArray(list) ? list : []
+  if (arr.length <= max) return arr
+  return [...arr.slice(-max), `…（前 ${arr.length - max} 行已省略）`]
+}
+
 /** 物品名 → 注册表条目（拿不到就是 null） */
 export function itemOf (bot, name) {
   const n = String(name ?? '').trim()
@@ -666,7 +679,20 @@ export async function craftItem (bot, api, name, count = 1, opts = {}) {
       }
 
       const b4 = have()
-      // ⚠️ 每个产物一次 craft（times 由我们控制，不用它的第二参：那个参数内部循环且不校验）
+      /* 🟢 beta.14 提速：**先试一次批量合成**。
+       *    旧版固定逐个 craft（times 次 ⇒ times 次开窗口），合成 16 块木板要开 16 次台子，
+       *    真机上这一项占掉大半时间。批量只开一次窗口。
+       *    批量不校验产出，所以下面照旧数背包；不够就用逐个那条路补（它带完整诊断/换台子逻辑）。 */
+      const timesLeft = () => Math.max(1, Math.ceil((want - have()) / per))
+      if (timesLeft() > 1) {
+        try {
+          await api.craftMany(chosen, tableForCraft, timesLeft())
+          await api.settle?.()
+        } catch (e) {
+          log.push(`批量合成 ${targetName} 失败（${String(e?.message ?? e).slice(0, 80)}），改逐个补`)
+        }
+      }
+      // ⚠️ 兜底：逐个产物一次 craft（times 由我们控制，不用它的第二参）
       for (let t = 0; t < times; t++) {
         if (have() >= want) break
         try {
@@ -758,7 +784,8 @@ export async function craftItem (bot, api, name, count = 1, opts = {}) {
       note: `只合成出 ${end - start0} 个（目标 ${want0}）。可能是材料不足或服务端拒绝——看 log。`,
     }),
     table: state.placedTable ? { name: state.placedTable, at: state.tablePos } : null,
-    log,
+    log: capLog(log),
+    ...(log.length > 12 ? { logTotal: log.length } : {}),
   }
 }
 
